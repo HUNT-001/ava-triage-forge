@@ -1,0 +1,98 @@
+modules:
+  webtrigger:
+    - key: ava-ingest
+      function: ingest-fn
+      urlFormat: v2
+      response:
+        type: dynamic
+
+  rovo:agent:
+    - key: ava-triage-agent
+      name: AVA Triage
+      description: Explains RISC-V verification bugs found by AVA and links ones that
+        share a root cause.
+      prompt: >
+        You help hardware verification engineers triage bugs that AVA found by
+        comparing an RTL processor against the Spike instruction-set simulator.
+        Each bug has a signature: the mismatch type (for example REGMISMATCH),
+        the field that differed (for example rd_val) and the instruction.
+
+        Always call an action before answering; never invent register values,
+        program counters or run ids. When asked about an issue, call get-ava-bug
+        and explain in plain words what the RTL did versus what the reference
+        model expected, which hardware unit that points to (ALU, multiplier,
+        load-store unit, CSR file, trap logic, fetch), and give the reproduce
+        command. When asked whether a bug is related to others, call
+        find-similar-ava-bugs and say which ones probably share a root cause and
+        why. When asked about a run, call ava-run-summary. Keep answers short
+        and concrete. If an action says it has no data, say so instead of
+        guessing.
+      conversationStarters:
+        - What is wrong in this issue and how do I reproduce it?
+        - Which other bugs probably share a root cause with this one?
+        - What did last night's run find?
+      actions:
+        - get-ava-bug
+        - find-similar-ava-bugs
+        - ava-run-summary
+
+  action:
+    - key: get-ava-bug
+      name: Get AVA bug evidence
+      function: get-ava-bug-fn
+      actionVerb: GET
+      description: >
+        Returns the verification evidence for a Jira issue created by AVA
+        Triage: signature, runs it appeared in, RTL vs ISS values, program
+        counter, instruction and the reproduce command.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example AVA-12.
+    - key: find-similar-ava-bugs
+      name: Find related AVA bugs
+      function: find-similar-fn
+      actionVerb: GET
+      description: >
+        Lists other AVA bugs on the same instruction or with the same mismatch
+        type as the given issue, with how often each has been seen.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example AVA-12.
+    - key: ava-run-summary
+      name: Summarise an AVA run
+      function: run-summary-fn
+      actionVerb: GET
+      description: Lists the new and recurring bugs from one AVA verification run.
+      inputs:
+        runId:
+          title: Run id
+          type: string
+          required: true
+          description: The AVA run id, for example run-2026-12-03.
+
+  function:
+    - key: ingest-fn
+      handler: index.ingest
+    - key: get-ava-bug-fn
+      handler: index.getAvaBug
+    - key: find-similar-fn
+      handler: index.findSimilarAvaBugs
+    - key: run-summary-fn
+      handler: index.avaRunSummary
+
+app:
+  id: ari:cloud:ecosystem::app/e523e228-b4b1-47e3-ac50-8cc4b08c5cd9
+  runtime:
+    name: nodejs24.x
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
