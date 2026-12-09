@@ -6,7 +6,10 @@ Judging, equal weight: technical implementation (non-trivial, no single hardcode
 Theme: put the right context in front of the team at the right moment. Pitch line: the moment an engineer opens a verification bug, the RTL-vs-ISS evidence is already there.
 
 ## State on 4 Dec
-Deployed to development on tanushpavan3.atlassian.net. The web trigger works: dedup creates AVA-1..3, and a recurrence becomes a comment. Config still lives in Forge variables (JIRA_PROJECT_KEY, AVA_INGEST_TOKEN), which judges cannot set. That is the first thing to replace.
+M1 code is done and deployed to development as app version 3 (major bump for the `sql` module and the `read:space:confluence` scope), and the install on tanushpavan3.atlassian.net is upgraded. 17 node tests pass and `forge lint` is clean. The Forge bundler accepts the JSON fixture imports in `src/samples.js`.
+- Ingest validates, checks the per-install KVS token, records the run in SQL, enqueues one event per finding plus one test event, and answers 202. A consumer (900 s, concurrency 1) does the Jira work with 429 backoff and queue retries.
+- Config, project, issue type, space and token live in KVS and are set from the admin page. The Forge variables JIRA_PROJECT_KEY and AVA_INGEST_TOKEN still exist on development and only apply until a project is saved or a token is generated.
+- End-to-end check pending: "Load sample run" on the admin page, then send-report with the generated token.
 
 ## Target architecture
 ```
@@ -78,4 +81,21 @@ Fixed = a finding whose test_key gets a report with `passed: true` (or without t
 **M7 Submission (by 21 Dec)**: demo script, video under 5 minutes (covers each bonus entered), Devpost write-up with a write-up for each bonus.
 
 ## To verify in current docs before use
-Async event payload limit · `@forge/events` Queue API version · `@forge/sql` migration API · jira:adminPage / jira:issuePanel / jira:issueGlance UI Kit props · Jira issue property endpoint and JQL `issue.property[...]` · app.compatibility rules for an existing app · Confluence REST v2 create/update page as app and required scopes · rovo:skill and rovo:mcp manifest fields · sharing-link distribution steps.
+Still open (later milestones): jira:issuePanel / jira:issueGlance UI Kit props · app.compatibility rules for an existing app · Confluence REST v2 create/update page as app · rovo:skill and rovo:mcp manifest fields · sharing-link distribution steps.
+
+### Verified for M1 (4 Dec, developer.atlassian.com and the npm packages)
+- **Async events limits** ([limits-async-events](https://developer.atlassian.com/platform/forge/limits-async-events/)): max 50 events per push, 200 KB combined per push, 500 events per minute. For a consumer with `timeoutSeconds` > 55 a single event is capped at 100 KB.
+- **`@forge/events`** ([async-events-api](https://developer.atlassian.com/platform/forge/runtime-reference/async-events-api/)): npm is at 3.0.11. 3.0 only added TS 5 support; the API is the v2 one. `new Queue({ key }).push(event | event[])` with `{ body: object, delayInSeconds?, concurrency?: { key, limit } }`, returns `{ jobId }`. The `consumer` module takes `key`, `queue`, `function` (not `resolver` since v2). The handler is `(event, context)` with `event.body`, `jobId`, `eventId`, `retryContext`. Returning `new InvocationError({ retryAfter, retryReason: InvocationErrorCode.FUNCTION_UPSTREAM_RATE_LIMITED })` asks for a retry (max retryAfter 900 s). Delivery is at least once.
+- **`timeoutSeconds`** on the function module: up to 900 s for consumers.
+- **Forge SQL** ([sql](https://developer.atlassian.com/platform/forge/storage-reference/sql/), [sql-api-schema](https://developer.atlassian.com/platform/forge/storage-reference/sql-api-schema/)): needs `modules.sql: [{ key: main, engine: mysql }]`, and adding it is a major version upgrade (re-consent on the dev site too). One TiDB/MySQL database per installation. `@forge/sql` 4.x: `sql.prepare(q).bindParams(...).execute()` returns `{ rows }` (an UpdateQueryResponse for writes), `sql.executeRaw(q)`. Migrations: `migrationRunner.enqueue(name, ddl).run()` tracks applied names and is safe to re-run; 25 DDL requests per minute per install. Docs run it from an installed/upgraded trigger. No foreign keys, one statement per query, 5 s SELECT and 10 s DML timeouts, 128 MiB in development.
+- **Lifecycle triggers**: `avi:forge:installed:app`, `avi:forge:upgraded:app` (upgraded fires on a major version only). I also run migrations lazily before the first query of each invocation, so a minor deploy that adds a migration needs no trigger.
+- **jira:adminPage** ([jira-admin-page](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-admin-page/)): `key`, `title`, `resource`, `resolver.function`, `render: native`, `useAsConfig`, `useAsGetStarted`. UI Kit (`@forge/react` 12, React 18) has Select, Textfield, Button, SectionMessage, CodeBlock, DynamicTable, Lozenge. There is no Jira project picker component, so the project picker is a Select fed by `/rest/api/3/project/search`.
+- **KVS secrets** ([storage-api-secret](https://developer.atlassian.com/platform/forge/runtime-reference/storage-api-secret/)): `kvs.setSecret/getSecret/deleteSecret` in `@forge/kvs`, scope `storage:app`. Secrets are not returned by queries.
+- **Web trigger URL**: `webTrigger.getUrl(moduleKey, forceCreate?)` from `@forge/api`, stable per module, app, site, product and environment.
+- **Issue properties**: `PUT /rest/api/3/issue/{key}/properties/{propertyKey}` (JSON up to 32 768 chars, `write:jira-work`), and `POST /rest/api/3/issue` accepts `properties: [{ key, value }]` so the property is set on create. JQL `issue.property[ava].sig = "…"` only works for paths indexed by a `jira:entityProperty` module (`entityType: issue`, `propertyKey`, `values: [{ path, type: string|text|number|date|user, searchAlias }]`, max 100 indexed values per app).
+- **Scopes**: project search, create meta, transitions, mypermissions and JQL search are all `read:jira-work` / `write:jira-work`, already granted. The Confluence space list (`GET /wiki/api/v2/spaces`) needs `read:space:confluence`; page create/update needs `write:page:confluence` (M3).
+
+### Open questions
+- Is a queue `concurrency.key` scoped per installation? I assume yes (the queue itself is). I use one key with limit 1 so findings are processed one at a time, which makes the dedup read-then-write safe.
+- The Confluence space picker only returns spaces once the app is also installed on Confluence (M3, `app.compatibility`). Until then the admin page says Confluence is not connected.
+- Does the Forge bundler accept JSON imports for the sample fixtures? (Answered during M1, see State.)

@@ -1,0 +1,74 @@
+// Resolvers for the Jira admin page.
+import Resolver from '@forge/resolver';
+import { webTrigger } from '@forge/api';
+import { getConfig, rotateToken, saveConfig, tokenMeta } from './config.js';
+import { TriageError } from './core/triage.js';
+import * as db from './db.js';
+import * as jira from './jira.js';
+import { defaultRunId, ingestReport } from './pipeline.js';
+import { SAMPLE_REPORTS } from './samples.js';
+
+const resolver = new Resolver();
+
+async function requireAdmin() {
+  if (!(await jira.isJiraAdmin())) throw new Error('Only Jira administrators can change AVA Triage settings.');
+}
+
+resolver.define('getState', async () => {
+  const [config, token, url, spaces] = await Promise.all([
+    getConfig(), tokenMeta(), webTrigger.getUrl('ava-ingest'), jira.listSpaces(),
+  ]);
+  let runs = [];
+  try {
+    await db.ensureSchema();
+    runs = await db.recentRuns(10);
+  } catch (e) {
+    console.warn('could not read runs', e.message);
+  }
+  return { config, token: token || null, url, spaces, runs };
+});
+
+resolver.define('searchProjects', async ({ payload }) => jira.searchProjects(String(payload?.query || '').slice(0, 80)));
+
+resolver.define('saveProject', async ({ payload }) => {
+  await requireAdmin();
+  const projects = await jira.searchProjects(String(payload.projectKey));
+  const p = projects.find((x) => x.key === payload.projectKey);
+  if (!p) throw new Error(`Project ${payload.projectKey} not found`);
+  const { chosen, available } = await jira.pickIssueType(p.key);
+  if (!chosen) {
+    return { ok: false, error: `${p.key} has neither a Bug nor a Task issue type (it has: ${available.join(', ') || 'none'}).` };
+  }
+  const config = await saveConfig({
+    projectKey: p.key, projectId: p.id, projectName: p.name, issueTypeId: chosen.id, issueTypeName: chosen.name,
+  });
+  return { ok: true, config };
+});
+
+resolver.define('saveSpace', async ({ payload }) => {
+  await requireAdmin();
+  const s = payload?.space;
+  const config = await saveConfig(s ? { spaceId: s.id, spaceKey: s.key, spaceName: s.name } : { spaceId: null, spaceKey: null, spaceName: null });
+  return { ok: true, config };
+});
+
+resolver.define('rotateToken', async () => {
+  await requireAdmin();
+  return rotateToken();
+});
+
+// The sample runs through ingestReport, the same path as a real AVA post.
+resolver.define('loadSample', async () => {
+  await requireAdmin();
+  const runId = `sample-${defaultRunId().slice(4)}`;
+  try {
+    const results = [];
+    for (const r of SAMPLE_REPORTS) results.push(await ingestReport(JSON.stringify(r), runId));
+    return { ok: true, run: runId, reports: results.length, findings: results.reduce((n, r) => n + r.findings, 0) };
+  } catch (e) {
+    if (e instanceof TriageError) return { ok: false, error: e.message };
+    throw e;
+  }
+});
+
+export const handler = resolver.getDefinitions();

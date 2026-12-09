@@ -6,6 +6,47 @@ modules:
       response:
         type: dynamic
 
+  jira:adminPage:
+    - key: ava-admin
+      title: AVA Triage
+      resource: admin-ui
+      render: native
+      resolver:
+        function: admin-resolver-fn
+      useAsConfig: true
+      useAsGetStarted: true
+
+  jira:entityProperty:
+    - key: ava-issue-property
+      entityType: issue
+      propertyKey: ava
+      values:
+        - path: sig
+          type: string
+          searchAlias: avaSig
+        - path: type
+          type: string
+          searchAlias: avaType
+        - path: mnemonic
+          type: string
+          searchAlias: avaInstr
+
+  consumer:
+    - key: ava-findings-consumer
+      queue: ava-findings
+      function: consume-fn
+
+  trigger:
+    - key: ava-migrate-on-install
+      function: migrate-fn
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
+
+  sql:
+    - key: main
+      engine: mysql
+
   rovo:agent:
     - key: ava-triage-agent
       name: AVA Triage
@@ -79,6 +120,13 @@ modules:
   function:
     - key: ingest-fn
       handler: index.ingest
+    - key: consume-fn
+      handler: index.consume
+      timeoutSeconds: 900
+    - key: migrate-fn
+      handler: index.migrate
+    - key: admin-resolver-fn
+      handler: index.adminResolver
     - key: get-ava-bug-fn
       handler: index.getAvaBug
     - key: find-similar-fn
@@ -91,8 +139,13 @@ app:
   runtime:
     name: nodejs24.x
 
+resources:
+  - key: admin-ui
+    path: src/frontend/admin.jsx
+
 permissions:
   scopes:
     - read:jira-work
     - write:jira-work
     - storage:app
+    - read:space:confluence

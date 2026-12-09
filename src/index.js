@@ -1,11 +1,12 @@
-// Forge entry points: the ingest web trigger and the Rovo agent's actions.
-import { timingSafeEqual } from 'node:crypto';
-import * as jira from './jira.js';
-import * as store from './store.js';
-import {
-  TriageError, evidenceText, issueDescription, labels, parseReport, plan,
-  recurrenceComment, summaryLine, findings,
-} from './core/triage.js';
+// Forge entry points: the ingest web trigger, the queue consumer, schema
+// migrations, the admin page resolvers and the Rovo agent's actions.
+import { checkToken } from './config.js';
+import { TriageError, evidenceText } from './core/triage.js';
+import * as db from './db.js';
+import { ingestReport } from './pipeline.js';
+
+export { consume } from './consumer.js';
+export { handler as adminResolver } from './resolvers.js';
 
 const reply = (statusCode, obj) => ({
   statusCode,
@@ -20,59 +21,17 @@ const first = (bag, name) => {
   return Array.isArray(v) ? v[0] : v;
 };
 
-function authorised(request) {
-  const expected = process.env.AVA_INGEST_TOKEN;
-  const got = first(request.headers, 'x-ava-token');
-  if (!expected || !got) return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(String(got));
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 // POST <webtrigger-url>?run=<runId>   header x-ava-token, body = bug_report.json
+// Validates and enqueues, then answers 202; the consumer does the Jira work.
 export async function ingest(request) {
   try {
-    if (!authorised(request)) return reply(401, { error: 'missing or wrong x-ava-token' });
-    const projectKey = process.env.JIRA_PROJECT_KEY;
-    if (!projectKey) return reply(500, { error: 'JIRA_PROJECT_KEY is not set (forge variables set)' });
-    const issueType = process.env.JIRA_ISSUE_TYPE || 'Bug';
-
-    const report = parseReport(request.body);
-    const runId = first(request.queryParameters, 'run') || `run-${new Date().toISOString().slice(0, 19)}`;
-    if (!/^[\w.:-]{1,80}$/.test(runId)) throw new TriageError('run id must be 1-80 chars of [A-Za-z0-9_.:-]');
-
-    const sigs = findings(report, runId).map((f) => f.sig);
-    const steps = plan(report, runId, await store.knownSignatures(sigs));
-    const run = { runId, receivedAt: new Date().toISOString(), status: report.status, created: [], recurring: [] };
-
-    for (const step of steps) {
-      if (step.action === 'duplicate') continue;               // same run re-sent: nothing new
-      const prev = step.issueKey ? await store.getSig(step.sig) : null;
-      // If storage has no record (fresh install, cleared storage) Jira may
-      // still track the bug: the signature label recovers it.
-      let issueKey = step.issueKey || await jira.findBySignatureLabel(projectKey, step.sig);
-      if (issueKey) {
-        await jira.addComment(issueKey, recurrenceComment(step));
-        run.recurring.push(issueKey);
-      } else {
-        issueKey = await jira.createIssue({
-          projectKey, issueType, summary: summaryLine(step),
-          description: issueDescription(step), labels: labels(step),
-        });
-        run.created.push(issueKey);
-      }
-      await store.recordFinding(step, issueKey, prev);
+    if (request.method && request.method !== 'POST') return reply(405, { error: 'POST a bug_report.json' });
+    if (!(await checkToken(first(request.headers, 'x-ava-token')))) {
+      return reply(401, { error: 'missing or wrong x-ava-token' });
     }
-    // A run may send several reports (one per comparison); keep them all.
-    const prevRun = await store.getRun(runId);
-    const merged = prevRun ? {
-      ...run,
-      created: [...new Set([...prevRun.created, ...run.created])],
-      recurring: [...new Set([...prevRun.recurring, ...run.recurring])],
-      status: prevRun.status === 'failed' ? 'failed' : run.status,
-    } : run;
-    await store.putRun(merged);
-    return reply(200, { run: runId, created: run.created, recurring: run.recurring });
+    const runId = first(request.queryParameters, 'run') || undefined;
+    const out = await ingestReport(request.body, runId);
+    return reply(202, { ...out, status: 'queued' });
   } catch (e) {
     if (e instanceof TriageError) return reply(e.status, { error: e.message });
     console.error('ingest failed', e);
@@ -80,28 +39,51 @@ export async function ingest(request) {
   }
 }
 
+// Lifecycle trigger: apply the schema as soon as the app is installed or
+// upgraded. Every other entry point also applies it lazily.
+export async function migrate() {
+  const deadline = Date.now() + 45_000;
+  for (;;) {
+    try {
+      console.log('migrations applied:', await db.ensureSchema());
+      return;
+    } catch (e) {
+      if (Date.now() > deadline) throw e;
+      console.warn('migration attempt failed, retrying', e.message);
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+}
+
 // ---- Rovo actions --------------------------------------------------------
 const issueKeyFrom = (payload) => String(payload?.issueKey || payload?.context?.jira?.issueKey || '').trim();
+
+const fmt = (r) => `${r.issueKey}: ${r.type} on ${r.mnemonic} (${r.field}), ${r.hits} hit(s), ${r.state}`;
 
 export async function getAvaBug(payload) {
   const key = issueKeyFrom(payload);
   if (!key) return 'Give me a Jira issue key, for example AVA-12.';
-  const sig = await store.sigForIssue(key);
-  if (!sig) return `${key} was not created by AVA Triage, so I have no verification evidence for it.`;
-  return evidenceText(await store.getSig(sig));
+  await db.ensureSchema();
+  const f = await db.findingForIssue(key);
+  if (!f) return `${key} was not created by AVA Triage, so I have no verification evidence for it.`;
+  const recent = (await db.recentOccurrences(f.sig)).map((o) => ({
+    runId: o.run_id, step: o.step, pc: o.pc, disasm: o.disasm, instr: o.instr,
+    rtl: o.rtl_value, iss: o.iss_value, description: o.description,
+  }));
+  return evidenceText({ ...f, runs: await db.runsForSig(f.sig), recent });
 }
 
 export async function findSimilarAvaBugs(payload) {
   const key = issueKeyFrom(payload);
-  const sig = key ? await store.sigForIssue(key) : null;
-  if (!sig) return 'Give me the key of an issue AVA Triage created.';
-  const me = await store.getSig(sig);
-  const others = (await store.allSignatures()).filter((r) => r.sig !== sig);
+  if (!key) return 'Give me the key of an issue AVA Triage created.';
+  await db.ensureSchema();
+  const me = await db.findingForIssue(key);
+  if (!me) return 'Give me the key of an issue AVA Triage created.';
+  const others = (await db.allFindings()).filter((r) => r.sig !== me.sig);
   const sameInstr = others.filter((r) => r.mnemonic === me.mnemonic);
   const sameType = others.filter((r) => r.type === me.type && r.mnemonic !== me.mnemonic);
-  const fmt = (r) => `${r.issueKey}: ${r.type} on ${r.mnemonic} (${r.field}), ${r.hits} hit(s) in ${r.runs.length} run(s)`;
   return [
-    `${key} is ${me.type} on ${me.mnemonic}.`,
+    `${key} is ${me.type} on ${me.mnemonic} (${me.state}).`,
     sameInstr.length ? `Same instruction, different symptom (likely the same unit):\n${sameInstr.map(fmt).join('\n')}` : 'No other bugs on this instruction.',
     sameType.length ? `Same symptom on other instructions (possibly a shared path such as write-back or the LSU):\n${sameType.map(fmt).join('\n')}` : 'No other bugs of this type.',
   ].join('\n\n');
@@ -110,11 +92,16 @@ export async function findSimilarAvaBugs(payload) {
 export async function avaRunSummary(payload) {
   const runId = String(payload?.runId || '').trim();
   if (!runId) return 'Give me a run id, for example run-2026-12-03.';
-  const run = await store.getRun(runId);
+  await db.ensureSchema();
+  const run = await db.getRun(runId);
   if (!run) return `No report has been received for run ${runId}.`;
+  const f = await db.runFindings(runId);
+  const list = (rows) => (rows.length ? rows.map((r) => `${r.issue_key} (${r.type} on ${r.mnemonic})`).join(', ') : 'none');
   return [
-    `Run ${runId} (received ${run.receivedAt}, comparator status ${run.status}).`,
-    `New bugs: ${run.created.length ? run.created.join(', ') : 'none'}.`,
-    `Recurring bugs: ${run.recurring.length ? run.recurring.join(', ') : 'none'}.`,
+    `Run ${runId}: ${run.reports} report(s), received ${run.received_at}, comparator status ${run.status}.`,
+    `New bugs: ${list(f.new)}.`,
+    `Recurring bugs: ${list(f.recurring)}.`,
+    `Regressed bugs: ${list(f.regressed)}.`,
+    `Fixed in this run: ${list(f.fixed)}.`,
   ].join('\n');
 }

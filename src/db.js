@@ -1,0 +1,207 @@
+// Forge SQL: runs, tests, findings and occurrences. One database per install.
+// KVS keeps only config and the ingest token (src/config.js).
+import { createHash } from 'node:crypto';
+import { migrationRunner, sql } from '@forge/sql';
+
+migrationRunner
+  .enqueue('v001_runs', `CREATE TABLE IF NOT EXISTS runs (
+    run_id VARCHAR(80) PRIMARY KEY,
+    received_at VARCHAR(32) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    reports INT NOT NULL DEFAULT 0,
+    new_count INT NOT NULL DEFAULT 0,
+    recurring_count INT NOT NULL DEFAULT 0,
+    fixed_count INT NOT NULL DEFAULT 0,
+    regressed_count INT NOT NULL DEFAULT 0,
+    confluence_page_id VARCHAR(32) NULL
+  )`)
+  .enqueue('v002_tests', `CREATE TABLE IF NOT EXISTS tests (
+    test_key VARCHAR(16) PRIMARY KEY,
+    last_run_id VARCHAR(80) NOT NULL,
+    last_passed BOOLEAN NOT NULL,
+    last_seen_at VARCHAR(32) NOT NULL,
+    reprocmd VARCHAR(500) NULL,
+    rtl_log VARCHAR(255) NULL
+  )`)
+  .enqueue('v003_findings', `CREATE TABLE IF NOT EXISTS findings (
+    sig VARCHAR(12) PRIMARY KEY,
+    issue_key VARCHAR(32) NOT NULL,
+    type VARCHAR(64) NOT NULL,
+    field VARCHAR(64) NOT NULL,
+    mnemonic VARCHAR(32) NOT NULL,
+    first_run_id VARCHAR(80) NOT NULL,
+    last_run_id VARCHAR(80) NOT NULL,
+    fixed_run_id VARCHAR(80) NULL,
+    regressed_run_id VARCHAR(80) NULL,
+    hits INT NOT NULL DEFAULT 0,
+    state VARCHAR(16) NOT NULL,
+    repro TEXT NULL,
+    KEY idx_findings_issue (issue_key)
+  )`)
+  .enqueue('v004_occurrences', `CREATE TABLE IF NOT EXISTS occurrences (
+    id VARCHAR(24) PRIMARY KEY,
+    sig VARCHAR(12) NOT NULL,
+    run_id VARCHAR(80) NOT NULL,
+    test_key VARCHAR(16) NOT NULL,
+    step INT NULL,
+    pc VARCHAR(32) NULL,
+    instr VARCHAR(32) NULL,
+    disasm VARCHAR(128) NULL,
+    rtl_value VARCHAR(256) NULL,
+    iss_value VARCHAR(256) NULL,
+    description TEXT NULL,
+    severity VARCHAR(16) NULL,
+    rtl_entry_json TEXT NULL,
+    iss_entry_json TEXT NULL,
+    context_json MEDIUMTEXT NULL,
+    repro TEXT NULL,
+    seen_at VARCHAR(32) NOT NULL,
+    KEY idx_occ_sig_run (sig, run_id),
+    KEY idx_occ_test (test_key),
+    KEY idx_occ_run (run_id)
+  )`);
+
+// Apply pending migrations once per warm function instance. The runner
+// records what it applied, so re-running is cheap and safe.
+let ready;
+export function ensureSchema() {
+  ready ??= migrationRunner.run().catch((e) => { ready = undefined; throw e; });
+  return ready;
+}
+
+const q = async (query, ...params) => (await sql.prepare(query).bindParams(...params).execute()).rows;
+const now = () => new Date().toISOString();
+const str = (v, n) => (v === null || v === undefined ? null : String(v).slice(0, n));
+
+// ---- runs ------------------------------------------------------------------
+export async function recordReport(runId, status) {
+  await q(`INSERT INTO runs (run_id, received_at, status, reports) VALUES (?, ?, ?, 1)
+    ON DUPLICATE KEY UPDATE reports = reports + 1,
+      status = IF(status = 'failed', 'failed', VALUES(status))`, runId, now(), str(status, 32));
+}
+
+const COUNTERS = { new: 'new_count', recurring: 'recurring_count', fixed: 'fixed_count', regressed: 'regressed_count' };
+export async function bumpRun(runId, outcome, by = 1) {
+  const col = COUNTERS[outcome];
+  if (!col) return;
+  await q(`UPDATE runs SET ${col} = ${col} + ? WHERE run_id = ?`, by, runId);
+}
+
+export async function getRun(runId) {
+  const [r] = await q('SELECT * FROM runs WHERE run_id = ?', runId);
+  return r ?? null;
+}
+
+export const recentRuns = (limit = 10) =>
+  q(`SELECT * FROM runs ORDER BY received_at DESC LIMIT ${Number(limit) | 0}`);
+
+// Issues per outcome in one run, for the run summary.
+export async function runFindings(runId) {
+  const present = await q(`SELECT DISTINCT f.sig, f.issue_key, f.type, f.field, f.mnemonic, f.first_run_id,
+      f.regressed_run_id, f.state
+    FROM occurrences o JOIN findings f ON f.sig = o.sig WHERE o.run_id = ?`, runId);
+  const fixed = await q('SELECT sig, issue_key, type, field, mnemonic FROM findings WHERE fixed_run_id = ?', runId);
+  return {
+    new: present.filter((f) => f.first_run_id === runId),
+    regressed: present.filter((f) => f.first_run_id !== runId && f.regressed_run_id === runId),
+    recurring: present.filter((f) => f.first_run_id !== runId && f.regressed_run_id !== runId),
+    fixed,
+  };
+}
+
+// ---- tests -----------------------------------------------------------------
+export async function recordTest(testKey, runId, passed, meta = {}) {
+  await q(`INSERT INTO tests (test_key, last_run_id, last_passed, last_seen_at, reprocmd, rtl_log)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE last_run_id = VALUES(last_run_id), last_passed = VALUES(last_passed),
+      last_seen_at = VALUES(last_seen_at)`,
+  testKey, runId, passed ? 1 : 0, now(), str(meta.reprocmd, 500), str(meta.rtlLog, 255));
+}
+
+// Open or regressed findings this test has shown at some point.
+export const openFindingsForTest = (testKey) => q(`SELECT DISTINCT f.sig, f.issue_key AS issueKey
+  FROM findings f JOIN occurrences o ON o.sig = f.sig
+  WHERE o.test_key = ? AND f.state IN ('open', 'regressed')`, testKey);
+
+// Does another test still show this signature in its latest run, or did any
+// test show it in this run?
+export async function presentElsewhere(sig, runId, testKey) {
+  const rows = await q(`SELECT 1 AS hit FROM occurrences o JOIN tests t ON t.test_key = o.test_key
+    WHERE o.sig = ? AND ((o.test_key <> ? AND o.run_id = t.last_run_id) OR (o.run_id = ? AND o.test_key <> ?))
+    LIMIT 1`, sig, testKey, runId, testKey);
+  return rows.length > 0;
+}
+
+// ---- findings --------------------------------------------------------------
+const findingRow = (r) => r && ({
+  sig: r.sig, issueKey: r.issue_key, type: r.type, field: r.field, mnemonic: r.mnemonic,
+  firstRunId: r.first_run_id, lastRunId: r.last_run_id, fixedRunId: r.fixed_run_id,
+  regressedRunId: r.regressed_run_id, hits: Number(r.hits), state: r.state, repro: r.repro,
+});
+
+export async function getFinding(sig) {
+  const [r] = await q('SELECT * FROM findings WHERE sig = ?', sig);
+  return findingRow(r) ?? null;
+}
+
+export async function findingForIssue(issueKey) {
+  const [r] = await q('SELECT * FROM findings WHERE issue_key = ?', issueKey.toUpperCase());
+  return findingRow(r) ?? null;
+}
+
+export const allFindings = async (limit = 200) =>
+  (await q(`SELECT * FROM findings ORDER BY last_run_id DESC LIMIT ${Number(limit) | 0}`)).map(findingRow);
+
+// Write the finding after a create/recur/regress/unfix/occurrence.
+export async function saveFinding(f, { issueKey, runId, state, hits, regressed }) {
+  const repro = f.evidence.find((e) => e.repro)?.repro ?? null;
+  await q(`INSERT INTO findings (sig, issue_key, type, field, mnemonic, first_run_id, last_run_id, hits, state, repro,
+      regressed_run_id, fixed_run_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+    ON DUPLICATE KEY UPDATE issue_key = VALUES(issue_key), last_run_id = VALUES(last_run_id),
+      hits = hits + VALUES(hits), state = VALUES(state), repro = COALESCE(VALUES(repro), repro),
+      regressed_run_id = COALESCE(VALUES(regressed_run_id), regressed_run_id), fixed_run_id = NULL`,
+  f.sig, issueKey, str(f.type, 64), str(f.field, 64), str(f.mnemonic, 32), runId, runId, hits, state,
+  repro, regressed ? runId : null);
+}
+
+export async function markFixed(sig, runId) {
+  await q(`UPDATE findings SET state = 'fixed', fixed_run_id = ? WHERE sig = ?`, runId, sig);
+}
+
+export async function setIssueKey(sig, issueKey) {
+  await q('UPDATE findings SET issue_key = ? WHERE sig = ?', issueKey, sig);
+}
+
+// ---- occurrences -----------------------------------------------------------
+export const occurrenceId = (sig, runId, testKey, step) =>
+  createHash('sha256').update(`${sig}|${runId}|${testKey}|${step ?? ''}`).digest('hex').slice(0, 24);
+
+export async function hasOccurrence(sig, runId, testKey) {
+  const rows = await q('SELECT 1 AS hit FROM occurrences WHERE sig = ? AND run_id = ? AND test_key = ? LIMIT 1',
+    sig, runId, testKey);
+  return rows.length > 0;
+}
+
+export async function addOccurrences(sig, runId, testKey, evidence) {
+  for (const e of evidence) {
+    await q(`INSERT IGNORE INTO occurrences (id, sig, run_id, test_key, step, pc, instr, disasm, rtl_value, iss_value,
+        description, severity, rtl_entry_json, iss_entry_json, context_json, repro, seen_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    occurrenceId(sig, runId, testKey, e.step), sig, runId, testKey,
+    Number.isInteger(e.step) ? e.step : null, str(e.pc, 32), str(e.instr, 32), str(e.disasm, 128),
+    str(e.rtl, 256), str(e.iss, 256), str(e.description, 4000), str(e.severity, 16),
+    e.rtlEntry ? JSON.stringify(e.rtlEntry) : null, e.issEntry ? JSON.stringify(e.issEntry) : null,
+    JSON.stringify(e.context || []), str(e.repro, 2000), now());
+  }
+}
+
+export async function recentOccurrences(sig, limit = 5) {
+  return q(`SELECT run_id, test_key, step, pc, instr, disasm, rtl_value, iss_value, description, repro
+    FROM occurrences WHERE sig = ? ORDER BY seen_at DESC LIMIT ${Number(limit) | 0}`, sig);
+}
+
+export async function runsForSig(sig) {
+  return (await q(`SELECT run_id, MIN(seen_at) AS first_seen FROM occurrences WHERE sig = ?
+    GROUP BY run_id ORDER BY first_seen ASC`, sig)).map((r) => r.run_id);
+}

@@ -1,0 +1,34 @@
+// Ingest: validate, parse, record the run, enqueue compact events. Shared by
+// the web trigger and the admin page's "Load sample run", so the sample goes
+// through exactly the same path as a real AVA post.
+import { Queue } from '@forge/events';
+import { batches, reportEvents } from './core/lifecycle.js';
+import { RUN_ID_RE, TriageError, parseReport } from './core/triage.js';
+import { getConfig } from './config.js';
+import * as db from './db.js';
+
+export const QUEUE_KEY = 'ava-findings';
+// One key, limit 1: events are processed one at a time, so the consumer's
+// read-then-write dedup cannot race with itself.
+const CONCURRENCY = { key: 'ava-findings-serial', limit: 1 };
+const queue = new Queue({ key: QUEUE_KEY });
+
+export const defaultRunId = () => `run-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}`;
+
+export async function ingestReport(body, runId = defaultRunId()) {
+  if (!RUN_ID_RE.test(runId)) throw new TriageError('run id must be 1-80 chars of [A-Za-z0-9_.:-]');
+  const config = await getConfig();
+  if (!config.projectKey) {
+    throw new TriageError('AVA Triage is not configured yet: a Jira admin must pick a project on the app\'s admin page', 409);
+  }
+  const report = parseReport(body);
+  const { testKey, events } = reportEvents(report, runId);
+  await db.ensureSchema();
+  await db.recordReport(runId, report.status);
+  const jobIds = [];
+  for (const batch of batches(events)) {
+    const { jobId } = await queue.push(batch.map((e) => ({ body: e, concurrency: CONCURRENCY })));
+    jobIds.push(jobId);
+  }
+  return { run: runId, test: testKey, findings: events.length - 1, passed: report.passed === true, jobIds };
+}

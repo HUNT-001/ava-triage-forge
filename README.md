@@ -14,47 +14,53 @@ Codegeist 2026 · Apps for Specialized Industries (semiconductor verification) �
 ## Architecture
 
 ```
-AVA nightly run ──POST bug_report.json──▶ webtrigger ava-ingest
-   (x-ava-token, ?run=<id>)                  │
-                                             ├─ core/triage.js   parse, signature, plan (pure, tested)
-                                             ├─ Forge KVS        sig:<id> → issue, hits, runs, evidence
-                                             └─ Jira REST v3     create issue  |  comment on recurrence
+AVA run ──POST bug_report.json──▶ webtrigger ava-ingest   token check, parse, record run, 202
+  (x-ava-token, ?run=<id>)            └─ queue ava-findings ─▶ consumer (900 s, one event at a time)
+                                              ├─ Forge SQL   runs, tests, findings, occurrences
+                                              └─ Jira REST   create / comment / reopen, issue property "ava"
+Jira admin page: project, Confluence space, token, web trigger URL, "Load sample run", recent runs
 Rovo agent "AVA Triage" ──actions──▶ get-ava-bug · find-similar-ava-bugs · ava-run-summary
 ```
 
-Signatures are computed exactly as in [ava-relate-graph](../ava-relate-graph), so a bug has the same id in the graph and in Jira.
+Each report is one *test* (its `reprocmd` plus RTL log name). Each distinct bug is one *finding*, matched by signature: `sha256("type|field|mnemonic")[:12]`, the same as in [ava-relate-graph](../ava-relate-graph). A finding is:
+
+- **new** the first time its signature is seen (one Jira issue, with the property `ava = {sig, type, field, mnemonic}`),
+- **recurring** when a later run hits it again (a comment, never a duplicate issue),
+- **fixed in run X** when every test that showed it has since run to the end without it (a test that did not run proves nothing),
+- **regressed** when it comes back after a fix (comment, and the issue moves back out of Done if the workflow allows).
 
 ## Setup
 
-You need Node 22+, the Forge CLI (`npm i -g @forge/cli`), an Atlassian developer site with Jira, and a Jira project (key `AVA` below) with a `Bug` issue type.
+You need Node 24, the Forge CLI 16 (`npm i -g @forge/cli`) and an Atlassian site with Jira.
 
 ```bash
 npm install
 forge login
-forge register                       # writes the real app id into manifest.yml
-forge variables set JIRA_PROJECT_KEY AVA
-forge variables set --encrypt AVA_INGEST_TOKEN "<long random string>"
-forge deploy
-forge install --product jira --site <your-site>.atlassian.net
-forge webtrigger                     # pick ava-ingest, copy the URL
+forge deploy -e development
+forge install -e development --product jira --site <your-site>.atlassian.net
 ```
 
-Optional: `forge variables set JIRA_ISSUE_TYPE Task` if the project has no `Bug` type.
+Then, as a Jira admin, open **Apps → Manage apps → AVA Triage → Configure** and:
 
-## Try it
+1. pick the Jira project (the app uses its Bug type, or Task),
+2. optionally pick a Confluence space for sign-off pages,
+3. press **Generate token** and copy it (it is shown once), and copy the web trigger URL,
+4. press **Load sample run** to send three real AVA reports through the pipeline.
+
+## Try it from a shell
 
 ```bash
-export AVA_TRIAGE_URL="<webtrigger url>" AVA_INGEST_TOKEN="<token>"
-scripts/send-report.sh fixtures/bug_report_reg.json run-2026-12-01   # creates AVA-1
-scripts/send-report.sh fixtures/bug_report_mem.json run-2026-12-01   # creates AVA-2
-scripts/send-report.sh fixtures/bug_report_reg.json run-2026-12-02   # comments on AVA-1
+export AVA_TRIAGE_URL="<web trigger url>" AVA_INGEST_TOKEN="<token>"
+scripts/send-report.sh fixtures/bug_report_reg.json run-2026-12-01   # new issue
+scripts/send-report.sh fixtures/bug_report_mem.json run-2026-12-01   # new issue
+scripts/send-report.sh fixtures/bug_report_reg.json run-2026-12-02   # comment on the first one
 ```
 
-On Windows: `.\scripts\send-report.ps1 fixtures\bug_report_reg.json run-2026-12-01`.
+On Windows: `.scriptssend-report.ps1 fixturesug_report_reg.json run-2026-12-01`.
+
+The web trigger answers `401` without the right `x-ava-token`, `400` for anything that is not an AVA report, `409` before a project is configured, `413` above 2 MB, and `202 {"run", "test", "findings", "jobIds", "status": "queued"}` otherwise. Issues appear within seconds. Re-sending the same report for the same run changes nothing. A report with `"passed": true` is accepted and is how fixes are detected.
 
 Then open Rovo chat in Jira, pick **AVA Triage** and ask *"Explain AVA-1"*.
-
-The web trigger answers `401` without the right `x-ava-token`, `400` for anything that is not an AVA report, `413` above 2 MB, and `200 {"created":[...],"recurring":[...]}` otherwise. Re-sending the same report for the same run changes nothing.
 
 ## Tests
 
@@ -62,17 +68,20 @@ The web trigger answers `401` without the right `x-ava-token`, `400` for anythin
 npm test
 ```
 
-They cover the decoder, signature parity with the Python graph, input rejection, planning (create / recur / duplicate), collapsing repeated mismatches, the ADF issue body and the agent's evidence text.
+They cover the decoder, signature parity with the Python graph, input rejection (and passing reports), queue event building within the async event size limits, finding planning (new / duplicate / occurrence / recurring / regressed), fix planning, a four-run lifecycle, the 429 backoff, the ADF bodies and the agent's evidence text.
 
 ## Layout
 
 ```
-manifest.yml           web trigger, Rovo agent, three actions, functions, scopes
-src/index.js           ingest handler and action handlers
-src/core/triage.js     parsing, signatures, planning, ADF (no Forge imports)
-src/core/isa.js        RV32IM mnemonic decoder
-src/jira.js            Jira REST v3 calls
-src/store.js           Forge KVS layout
+manifest.yml           web trigger, queue consumer, SQL, admin page, issue property index, Rovo agent
+src/index.js           web trigger, migrations trigger, Rovo action handlers
+src/pipeline.js        validate, parse and enqueue (web trigger and "Load sample run")
+src/consumer.js        queue consumer: Jira create / comment / reopen, fixes
+src/db.js              Forge SQL schema (migrations) and queries
+src/config.js          per-install config and ingest token in KVS
+src/resolvers.js       admin page resolvers
+src/frontend/admin.jsx admin page (UI Kit)
+src/core/              pure logic: parsing, signatures, planning, ADF, backoff (no Forge imports)
 fixtures/              real AGENT_D bug reports
 scripts/               send a report from bash or PowerShell
 ```
@@ -80,6 +89,7 @@ scripts/               send a report from bash or PowerShell
 ## Roadmap to the Dec 22 submission
 
 - [x] Ingest, dedup by signature, recurrence comments, Rovo agent with three actions, tests
+- [x] Admin page, per-install token, queue consumer, Forge SQL, fixed and regressed tracking
 - [ ] Jira issue panel (UI Kit) showing RTL vs ISS side by side with the context window
 - [ ] Confluence page per run: verification sign-off with new, recurring and fixed bugs
 - [ ] GitHub Action in AVA that posts every `bug_report.json` after a run

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decode, mnemonic } from '../src/core/isa.js';
 import {
-  TriageError, evidenceText, findings, issueDescription, labels, parseReport, plan,
+  TriageError, avaProperty, evidenceText, findings, fixedComment, issueDescription, labels, parseReport,
   signature, summaryLine,
 } from '../src/core/triage.js';
 
@@ -29,22 +29,28 @@ test('bad bodies are 400s, not crashes', () => {
   assert.throws(() => parseReport('x'.repeat(2_000_001)), (e) => e.status === 413);
 });
 
-test('a new report plans one issue per signature', () => {
-  const steps = plan(parseReport(fixture('reg')), 'run-1', new Map());
-  assert.equal(steps.length, 1);
-  const [s] = steps;
-  assert.equal(s.action, 'create');
+test('a new report gives one finding per signature, with summary, labels and property', () => {
+  const fs = findings(parseReport(fixture('reg')), 'run-1');
+  assert.equal(fs.length, 1);
+  const [s] = fs;
   assert.equal(s.sig, 'd31618c58a41');
   assert.equal(summaryLine(s), '[AVA] REGMISMATCH on mul (rd_val) at 0x0000100c');
   assert.deepEqual(labels(s), ['ava', 'ava-regmismatch', 'ava-instr-mul', 'ava-sig-d31618c58a41']);
+  assert.deepEqual(avaProperty(s), { sig: 'd31618c58a41', type: 'REGMISMATCH', field: 'rd_val', mnemonic: 'mul' });
 });
 
-test('a known signature in a new run recurs; the same run re-sent is a duplicate', () => {
-  const report = parseReport(fixture('reg'));
-  const known = new Map([['d31618c58a41', { issueKey: 'AVA-1', runs: ['run-1'], hits: 1 }]]);
-  assert.equal(plan(report, 'run-2', known)[0].action, 'recur');
-  assert.equal(plan(report, 'run-1', known)[0].action, 'duplicate');
-  assert.equal(plan(report, 'run-2', known)[0].issueKey, 'AVA-1');
+test('passing reports are accepted, contradictory ones are not', () => {
+  const r = parseReport('{"passed":true,"rtl_log":"a.jsonl"}');
+  assert.deepEqual(r.mismatches, []);
+  assert.equal(r.status, 'passed');
+  assert.throws(() => parseReport('{"passed":true,"status":"passed","mismatches":[{}]}'), TriageError);
+  assert.throws(() => parseReport('[]'), TriageError);
+});
+
+test('fixed comment names the run and the test', () => {
+  const json = JSON.stringify(fixedComment('run-9', 'abcd'));
+  assert.match(json, /Fixed in run run-9/);
+  assert.match(json, /abcd/);
 });
 
 test('repeated mismatches with one signature collapse into one finding', () => {
