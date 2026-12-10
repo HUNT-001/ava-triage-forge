@@ -8,6 +8,7 @@ import { getConfig, rotateToken, saveConfig, tokenMeta } from './config.js';
 import { TriageError } from './core/triage.js';
 import * as db from './db.js';
 import * as jira from './jira.js';
+import { resetDemoData } from './reset.js';
 import { defaultRunId, ingestReport } from './pipeline.js';
 import { SAMPLE_REPORTS } from './samples.js';
 
@@ -74,6 +75,11 @@ resolver.define('loadSample', async () => {
     if (e instanceof TriageError) return { ok: false, error: e.message };
     throw e;
   }
+});
+
+resolver.define('resetDemoData', async () => {
+  await requireAdmin();
+  return resetDemoData();
 });
 
 export const handler = resolver.getDefinitions();

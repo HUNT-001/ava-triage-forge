@@ -26,7 +26,9 @@ async function call(path, init = {}, as = api.asApp()) {
     }
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`Jira ${init.method || 'GET'} failed: ${res.status} ${body.slice(0, 300)}`);
+      const error = new Error(`Jira ${init.method || 'GET'} failed: ${res.status} ${body.slice(0, 300)}`);
+      error.status = res.status;
+      throw error;
     }
     return res.status === 204 ? null : res.json().catch(() => null);
   }
@@ -55,6 +57,15 @@ export async function setAvaProperty(issueKey, finding) {
   await call(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, {
     method: 'PUT', body: JSON.stringify(avaProperty(finding)),
   });
+}
+
+// Undo what makes an issue match a signature. A deleted issue is fine.
+export async function detachAvaIssue(issueKey, sig) {
+  const ignoreMissing = (e) => { if (e.status !== 404) throw e; };
+  await call(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, { method: 'DELETE' }).catch(ignoreMissing);
+  await call(route`/rest/api/3/issue/${issueKey}`, {
+    method: 'PUT', body: JSON.stringify({ update: { labels: [{ remove: `ava-sig-${sig}` }] } }),
+  }).catch(ignoreMissing);
 }
 
 async function firstKey(jql) {

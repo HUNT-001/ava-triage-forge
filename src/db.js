@@ -282,3 +282,17 @@ export async function eventsForSig(sig) {
   const rows = await q('SELECT run_id, kind, at FROM finding_events WHERE sig = ? ORDER BY at DESC LIMIT 50', sig);
   return rows.map((r) => ({ runId: r.run_id, kind: r.kind, at: r.at }));
 }
+
+// ---- reset -------------------------------------------------------------------
+export async function deleteFinding(sig) {
+  await q('DELETE FROM occurrences WHERE sig = ?', sig);
+  await q('DELETE FROM finding_events WHERE sig = ?', sig);
+  await q('DELETE FROM findings WHERE sig = ?', sig);
+}
+
+// Everything that is left once the findings are gone.
+export async function clearRuns() {
+  for (const table of ['occurrences', 'finding_events', 'run_tests', 'tests', 'runs']) {
+    await q(`DELETE FROM ${table}`);
+  }
+}

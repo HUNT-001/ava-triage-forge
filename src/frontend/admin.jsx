@@ -89,6 +89,7 @@ function App() {
   const [busy, setBusy] = useState(null);
   const [projects, setProjects] = useState([]);
   const [project, setProject] = useState(null);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const load = async () => {
     try {
@@ -147,6 +148,15 @@ function App() {
     const out = await invoke('loadSample');
     if (!out.ok) return setError(out.error);
     setNotice(`Queued run ${out.run}: ${out.reports} reports, ${out.findings} findings. Issues appear in ${state.config.projectKey} within a minute; press Refresh to update the run table.`);
+    await load();
+  });
+
+  const reset = () => run('reset', async () => {
+    const out = await invoke('resetDemoData');
+    setConfirmReset(false);
+    setNotice(out.done
+      ? `Demo data cleared. ${out.detached} issue(s) were detached and stay in Jira.`
+      : `Detached ${out.detached} issue(s), ${out.remaining} to go. Press Reset demo data again.`);
     await load();
   });
 
@@ -214,6 +224,25 @@ function App() {
           <Button isDisabled={Boolean(busy)} onClick={() => run('refresh', load)}>Refresh</Button>
         </Inline>
         <Runs runs={state?.runs || []} />
+      </Section>
+
+      <Section title="5. Reset demo data">
+        <Text>Clears every run and finding this app has stored, so you can start the demo again. Your settings and token stay.</Text>
+        {confirmReset ? (
+          <SectionMessage appearance="warning" title="This cannot be undone">
+            <Stack space="space.100">
+              <Text>All run history is deleted. Jira issues are not deleted, but they are detached from AVA: they lose the evidence panel, and the next run opens new issues instead of updating them.</Text>
+              <Inline space="space.100">
+                <Button appearance="danger" isDisabled={busy === 'reset'} onClick={reset}>Yes, reset demo data</Button>
+                <Button isDisabled={busy === 'reset'} onClick={() => setConfirmReset(false)}>Cancel</Button>
+              </Inline>
+            </Stack>
+          </SectionMessage>
+        ) : (
+          <Inline space="space.100">
+            <Button isDisabled={Boolean(busy)} onClick={() => setConfirmReset(true)}>Reset demo data</Button>
+          </Inline>
+        )}
       </Section>
     </Stack>
   );

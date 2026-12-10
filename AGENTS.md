@@ -2,7 +2,8 @@
 - Plan and milestones: docs/PLAN.md. Work milestone by milestone and keep the "State" section current.
 - Node 24.22+, ESM, Forge CLI 16. Pure logic stays in src/core with node tests.
 - Check current Forge docs (developer.atlassian.com) before using any module or API you have not verified. List open questions in docs/PLAN.md.
-- After every change: `npm test` and `forge lint`. Deploy with `forge deploy -e development`, and use `forge logs -e development` to debug.
+- After every change: `npm test` and `forge lint`. Deploy with `npm run deploy -- -e development` (it builds the Custom UI frame into static/ before `forge deploy`; a bare `forge deploy` ships a stale or missing frame), and use `forge logs -e development` to debug.
+- After a fresh install the issue panel is not visible until someone adds "AVA evidence" on an AVA issue and picks "Show for all work items" in the panel menu (README, "Show the evidence panel").
 - Never put secrets in files or commits. Tokens live in KVS secrets.
 - Commits and docs are written as me (the maintainer), first person, with no AI or Claude attribution anywhere: no Co-Authored-By, no "generated with", no session links.
 - Signature formula sha256("type|field|mnemonic")[:12] must not change.

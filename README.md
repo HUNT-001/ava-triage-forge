@@ -36,8 +36,7 @@ You need Node 24, the Forge CLI 16 (`npm i -g @forge/cli`) and an Atlassian site
 ```bash
 npm install
 forge login
-npm run build          # bundles the copy-button frame into static/
-forge deploy -e development
+npm run deploy -- -e development   # builds the copy-button frame, then forge deploy
 forge install -e development --product jira --site <your-site>.atlassian.net
 ```
 
@@ -48,7 +47,17 @@ Then, as a Jira admin, open **Apps → Manage apps → AVA Triage → Configure*
 3. press **Generate token** and copy it (it is shown once), then copy the ready-made curl, PowerShell or GitHub Actions snippet,
 4. press **Load sample run** to send three real AVA reports through the pipeline.
 
-Open one of the new issues. **AVA finding** in the right-hand column shows state, hits and runs. For the full evidence, add the **AVA evidence** panel from the issue's apps button, then choose **Show for all work items** in the panel menu so it is there on every AVA bug. It shows RTL vs ISS with the differing field highlighted, the steps around the divergence, the reproduce command and the history across runs.
+### Show the evidence panel (once per site)
+
+Jira does not add an app's issue panel by itself, so do this once:
+
+1. Open one of the new AVA issues.
+2. Add the **AVA evidence** panel from the issue's apps button (next to the summary).
+3. In the panel's **•••** menu choose **Show for all work items** (Jira admins only).
+
+It now appears on every AVA bug, and only on those: RTL vs ISS with the differing field highlighted, the steps around the divergence, the reproduce command and the history across runs. **AVA finding** in the right-hand column (state, hits, runs) needs no setup.
+
+To start a demo over, use **Reset demo data** on the admin page.
 
 ## Try it from a shell
 
