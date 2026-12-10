@@ -18,6 +18,7 @@ AVA run ──POST bug_report.json──▶ webtrigger ava-ingest   token check,
   (x-ava-token, ?run=<id>)            └─ queue ava-findings ─▶ consumer (900 s, one event at a time)
                                               ├─ Forge SQL   runs, tests, findings, occurrences
                                               └─ Jira REST   create / comment / reopen, issue property "ava"
+Confluence: one sign-off page per run (verdict, new / regressed / recurring / fixed bugs with Jira links)
 Jira admin page: project, Confluence space, token, web trigger URL, "Load sample run", recent runs
 Rovo agent "AVA Triage" ──actions──▶ get-ava-bug · find-similar-ava-bugs · ava-run-summary
 ```
@@ -38,6 +39,7 @@ npm install
 forge login
 npm run deploy -- -e development   # builds the copy-button frame, then forge deploy
 forge install -e development --product jira --site <your-site>.atlassian.net
+forge install -e development --product confluence --site <your-site>.atlassian.net   # optional: sign-off pages
 ```
 
 Then, as a Jira admin, open **Apps → Manage apps → AVA Triage → Configure** and:
@@ -95,6 +97,7 @@ src/db.js              Forge SQL schema (migrations) and queries
 src/config.js          per-install config and ingest token in KVS
 src/resolvers.js       admin page resolvers
 src/issue.js           issue panel and issue context backend
+src/confluence.js      writes the sign-off page for each run
 src/frontend/          admin page, issue panel and issue context (UI Kit)
 src/connect/           "Connect AVA" frame with copy buttons (Custom UI, built to static/)
 src/core/              pure logic: parsing, signatures, planning, ADF, backoff (no Forge imports)
@@ -107,7 +110,8 @@ scripts/               send a report from bash or PowerShell
 - [x] Ingest, dedup by signature, recurrence comments, Rovo agent with three actions, tests
 - [x] Admin page, per-install token, queue consumer, Forge SQL, fixed and regressed tracking
 - [x] Jira issue panel (UI Kit) showing RTL vs ISS side by side with the context window
-- [ ] Confluence page per run: verification sign-off with new, recurring and fixed bugs
+- [x] Confluence page per run: verification sign-off with new, recurring and fixed bugs
+- [ ] Confluence macro showing a run's live sign-off status
 - [ ] GitHub Action in AVA that posts every `bug_report.json` after a run
 - [ ] Teamwork Graph: link each issue to the commit and PR that touched the failing unit
 - [ ] Demo video (under 5 minutes) on a live Jira site

@@ -95,6 +95,10 @@ export async function reopen(issueKey) {
   return t.to.name;
 }
 
+export async function siteUrl() {
+  return (await call(route`/rest/api/3/serverInfo`)).baseUrl;
+}
+
 // ---- issue panel -------------------------------------------------------------
 export async function userCanSee(issueKey) {
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=key`, {

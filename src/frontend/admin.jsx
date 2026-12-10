@@ -56,7 +56,7 @@ function RunIssues({ keys }) {
 
 function Runs({ runs }) {
   const context = useProductContext();
-  const columns = ['Run', 'Received', 'Status', 'Tests', 'New', 'Recurring', 'Regressed', 'Fixed', 'Issues'];
+  const columns = ['Run', 'Received', 'Status', 'Tests', 'New', 'Recurring', 'Regressed', 'Fixed', 'Issues', 'Sign-off'];
   return (
     <DynamicTable
       caption="Recent runs"
@@ -75,6 +75,9 @@ function Runs({ runs }) {
           count(r.regressed_count, 'removed'),
           count(r.fixed_count, 'success'),
           <RunIssues keys={r.issues || []} />,
+          r.confluence_page_id
+            ? <Link href={`/wiki/pages/viewpage.action?pageId=${r.confluence_page_id}`} openNewTab>Page</Link>
+            : <Text>-</Text>,
         ].map((content, i) => ({ key: String(i), content })),
       }))}
       emptyView="No runs yet"

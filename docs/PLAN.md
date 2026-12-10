@@ -18,9 +18,15 @@ Lifecycle verified on AVA-1 (10 Dec), checking the issue, its comments and the S
 | lc-3-fail | `bug_report_reg.json` | regressed, `regressed_run_id` set, `fixed_run_id` cleared, hits 4, run regressed 1 | reopened to To Do, "Regressed" comment |
 | lc-3-fail again | same | unchanged (only the run's report count) | no new comment |
 
+**M3 is started (development, app version 4).** The app is installed on Jira (required) and Confluence on tanushpavan3 under one installation id. Cross-product storage is verified: a temporary Confluence page read the KVS config and the SQL runs and findings written from Jira. The consumer now writes one sign-off page per run into the chosen space (my personal space for now); checked in the browser with run m3-nightly-2. The queue does not keep event order, so the page is rewritten after every event (the older m3-nightly page predates that fix and may be stale). Left for M3: the "AVA sign-off" macro.
+
+**Reset demo data** is on the admin page. The confirmation prompt is checked; the reset itself has not been run against real data yet.
+
+**Decision needed before M6:** with Confluence compatibility the app can only be listed on Marketplace as paid (see Open questions).
+
 **Admin page polish is done and checked in the browser (3.7.0):** setup checklist, a "Connect AVA" frame with copy buttons and curl / PowerShell / GitHub Actions snippets, runs linked to their issues, local times, status lozenges, and "Tests" counting distinct tests per run (new table `run_tests`). The bash and PowerShell snippets both got a 202 from dev. Deploys now need `npm run build` first (`npm run deploy` does both).
 
-**M2 is deployed, the issue views are not yet checked in the browser.** Issue panel "AVA evidence" (diff table, context window, instruction, repro command, history) and issue context "AVA finding" (state, hits, runs; lozenge from dynamic properties), both only on issues with the `ava` property. New table `finding_events` keeps "fixed in run X" after a later regression. Runs m2-pass and m2-fail went through it without errors. 29 node tests pass, `forge lint` is clean.
+**M2 is deployed, the issue views are not yet checked in the browser.** Issue panel "AVA evidence" (diff table, context window, instruction, repro command, history) and issue context "AVA finding" (state, hits, runs; lozenge from dynamic properties), both only on issues with the `ava` property. New table `finding_events` keeps "fixed in run X" after a later regression. Runs m2-pass and m2-fail went through it without errors. 33 node tests pass, `forge lint` is clean.
 
 Left for M2: open AVA-1, add the panel (or "Show for all work items"), check both views. The dashboard gadget is skipped for now.
 
@@ -116,7 +122,12 @@ Still open (later milestones): app.compatibility rules for an existing app · Co
 - **UI Kit**: `CodeBlock` has no documented copy button and UI Kit cannot write to the clipboard, so the panel's repro command is a wrapped code block to select and copy. A `Frame` ([docs](https://developer.atlassian.com/platform/forge/ui-kit/components/frame/)) renders a Custom UI resource that can (one per module); it can `invoke` the module's resolvers and exchange `events` with the page. The admin page uses this. Bold text is `<Text weight="bold">`.
 - Resolver `context.extension` is not guaranteed tamper-proof, so the panel resolver checks as the user that they can see the issue before returning evidence.
 
+### Verified for M3 (10 Dec)
+- **app.compatibility** ([docs](https://developer.atlassian.com/platform/forge/app-compatibility/)): `jira: { required: true }`, `confluence: { required: false }`. One installation id and shared storage. Install on Jira first, then `forge install -p confluence`. The required app can only be changed, or compatibility removed, when there are no installations. **Multi-app apps "can only be listed on Marketplace as paid apps; free listings are not supported."**
+- **Confluence REST v2** (OpenAPI spec): `POST /wiki/api/v2/pages` (`spaceId`, `status`, `title`, `body: { representation: 'storage', value }`), `PUT /wiki/api/v2/pages/{id}` (`id`, `status`, `title`, `body`, `version.number`), `GET /wiki/api/v2/spaces/{id}/pages?title=`. Scopes `read:page:confluence`, `write:page:confluence`. Both work with `asApp` from the queue consumer.
+
 ### Open questions
+- Marketplace: keep Confluence and list as paid, or drop compatibility to list free? Dropping it loses the macro's access to the shared data. Must be settled before the production install.
 - Does the first view of the panel ask each user to allow access (because of that `asUser` check)? Check in the browser.
 - Is there a way to show the issue panel without the admin's "Show for all work items" step? I found none.
 - Is a queue `concurrency.key` scoped per installation? I assume yes (the queue itself is). I use one key with limit 1 so findings are processed one at a time, which makes the dedup read-then-write safe.

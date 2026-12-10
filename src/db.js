@@ -124,6 +124,10 @@ export async function getRun(runId) {
 export const recentRuns = async (limit = 10) =>
   withTestCounts(await q(`SELECT * FROM runs ORDER BY received_at DESC LIMIT ${Number(limit) | 0}`));
 
+export async function setRunPage(runId, pageId) {
+  await q('UPDATE runs SET confluence_page_id = ? WHERE run_id = ?', String(pageId), runId);
+}
+
 // Issue keys each run touched (seen failing or fixed), for the admin page.
 export async function issuesForRuns(runIds) {
   if (!runIds.length) return {};
@@ -164,6 +168,10 @@ export async function recordTest(testKey, runId, passed, meta = {}) {
       last_seen_at = VALUES(last_seen_at)`,
   testKey, runId, passed ? 1 : 0, now(), str(meta.reprocmd, 500), str(meta.rtlLog, 255));
 }
+
+export const allTests = async () =>
+  (await q('SELECT test_key, last_run_id, last_passed, reprocmd FROM tests ORDER BY test_key LIMIT 1000'))
+    .map((t) => ({ testKey: t.test_key, lastRunId: t.last_run_id, lastPassed: Boolean(Number(t.last_passed)), reprocmd: t.reprocmd }));
 
 // Open or regressed findings this test has shown at some point.
 export const openFindingsForTest = (testKey) => q(`SELECT DISTINCT f.sig, f.issue_key AS issueKey

@@ -6,6 +6,7 @@ import { OUTCOME, nextState, planFinding, planFixes } from './core/lifecycle.js'
 import {
   fixedComment, issueDescription, labels, recurrenceComment, regressionComment, summaryLine, unfixComment,
 } from './core/triage.js';
+import { publishSignoff } from './confluence.js';
 import { getConfig } from './config.js';
 import * as db from './db.js';
 import * as jira from './jira.js';
@@ -81,7 +82,13 @@ export async function consume(event) {
     await db.ensureSchema();
     if (body.kind === 'finding') await handleFinding(body, config);
     else if (body.kind === 'test') await handleTest(body);
-    else console.warn('unknown event kind', body.kind);
+    else return console.warn('unknown event kind', body.kind);
+    // The queue does not keep order, so no event is known to be the run's
+    // last: rewrite the page after each one.
+    await publishSignoff(body.runId, config).catch((e) => {
+      if (e instanceof jira.RateLimited) throw e;
+      console.warn(`run ${body.runId}: no sign-off page`, e.message);
+    });
   } catch (e) {
     if (e instanceof jira.RateLimited && retries < MAX_RETRIES) {
       console.warn(`rate limited, retry ${retries + 1} in ${e.retryAfter}s`);
