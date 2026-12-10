@@ -8,10 +8,7 @@ import { parseReport, testKey } from '../src/core/triage.js';
 
 const fixture = (n) => parseReport(readFileSync(new URL(`../fixtures/bug_report_${n}.json`, import.meta.url), 'utf8'));
 // The same test as bug_report_reg.json, after the mul bug is fixed.
-const passedReg = () => {
-  const r = fixture('reg');
-  return parseReport(JSON.stringify({ ...r, passed: true, status: 'passed', mismatches: [], ava_bugs: [] }));
-};
+const passedReg = () => fixture('reg_pass');
 
 test('a report becomes one event per signature plus one test event', () => {
   const { testKey: t, events } = reportEvents(fixture('reg'), 'run-1');
