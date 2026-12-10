@@ -107,15 +107,46 @@ modules:
         find-similar-ava-bugs and say which ones probably share a root cause and
         why. When asked about a run, call ava-run-summary. Keep answers short
         and concrete. If an action says it has no data, say so instead of
-        guessing.
+        guessing. When asked whether a run can be signed off or what is blocking
+        it, call ava-signoff-status. When asked what regressed, call
+        ava-regressions.
       conversationStarters:
         - What is wrong in this issue and how do I reproduce it?
         - Which other bugs probably share a root cause with this one?
-        - What did last night's run find?
+        - Can we sign off the latest run? If not, what is blocking it?
+        - What regressed recently?
       actions:
         - get-ava-bug
         - find-similar-ava-bugs
         - ava-run-summary
+        - ava-signoff-status
+        - ava-regressions
+      skills:
+        - ava-triage-skill
+
+  # The triage playbook, packaged so agents know how to use the actions.
+  rovo:skill:
+    - key: ava-triage-skill
+      source:
+        dir: skills/ava-triage-playbook
+      dependencies:
+        tools:
+        - get-ava-bug
+        - find-similar-ava-bugs
+        - ava-run-summary
+        - ava-signoff-status
+        - ava-regressions
+
+  # The same actions as MCP tools for Rovo Studio and external clients.
+  rovo:mcp:
+    - key: ava-mcp
+      name: AVA Triage
+      tools:
+        - get-ava-bug
+        - find-similar-ava-bugs
+        - ava-run-summary
+        - ava-signoff-status
+        - ava-regressions
 
   action:
     - key: get-ava-bug
@@ -156,6 +187,33 @@ modules:
           type: string
           required: true
           description: The AVA run id, for example run-2026-12-03.
+    - key: ava-signoff-status
+      name: Get AVA sign-off status
+      function: signoff-status-fn
+      actionVerb: GET
+      description: >
+        Says whether a verification run can be signed off, what is blocking it,
+        and which AVA bugs are still open. Without a run id it reports the
+        latest run.
+      inputs:
+        runId:
+          title: Run id
+          type: string
+          required: false
+          description: The AVA run id. Leave empty for the latest run.
+    - key: ava-regressions
+      name: List AVA regressions
+      function: regressions-fn
+      actionVerb: GET
+      description: >
+        Lists AVA bugs that were fixed and then came back, with the run they
+        came back in and whether they are still broken.
+      inputs:
+        runId:
+          title: Run id
+          type: string
+          required: false
+          description: Only regressions from this run. Leave empty for all recent ones.
 
   function:
     - key: ingest-fn
@@ -179,11 +237,25 @@ modules:
       handler: index.findSimilarAvaBugs
     - key: run-summary-fn
       handler: index.avaRunSummary
+    - key: signoff-status-fn
+      handler: index.avaSignoffStatus
+    - key: regressions-fn
+      handler: index.avaRegressions
 
 app:
   id: ari:cloud:ecosystem::app/e523e228-b4b1-47e3-ac50-8cc4b08c5cd9
   runtime:
     name: nodejs24.x
+  # Required with rovo:skill and rovo:mcp. tag max 8, description max 100,
+  # keywords max 50 characters together.
+  rovo:
+    tag: ava
+    description: Triage RISC-V verification bugs from AVA and check whether a run can be signed off
+    keywords:
+      - riscv
+      - verification
+      - triage
+      - sign-off
   # One installation, shared storage. Jira is where the app lives; Confluence
   # is optional and only adds the sign-off pages.
   compatibility:

@@ -24,6 +24,10 @@ Lifecycle verified on AVA-1 (10 Dec), checking the issue, its comments and the S
 
 **Admin page polish is done and checked in the browser (3.7.0):** setup checklist, a "Connect AVA" frame with copy buttons and curl / PowerShell / GitHub Actions snippets, runs linked to their issues, local times, status lozenges, and "Tests" counting distinct tests per run (new table `run_tests`). The bash and PowerShell snippets both got a 202 from dev. Deploys now need `npm run build` first (`npm run deploy` does both).
 
+**M4 is built and deployed (4.4.0), not yet tried through Rovo or MCP.** Two new actions (`ava-signoff-status`, `ava-regressions`), the `ava-triage-playbook` skill on the agent, and `rovo:mcp` exposing all five actions. Every action now checks `asUser` that the caller can see the issue or project. All were run once against dev data from a temporary resolver and answered correctly. tanushpavan3 shows no Rovo (chat URL is a 404), and MCP needs an admin to turn on external access first.
+
+Left for M4: try the agent where Rovo is on; enable the MCP tools in admin.atlassian.com and record a session from an MCP client.
+
 **M2 is done and checked on AVA-1 (10 Dec).** Without any manual step only the sidebar section "AVA finding" appears (with its state lozenge). The "AVA evidence" panel appears after adding it from the issue's apps button, and on every AVA issue once an admin picks "Show for all work items". Diff table, context window, repro command and history all render; no access prompt. The dashboard gadget is skipped. Runs from before `finding_events` can show an old regression as "Seen again".
 
 ## Target architecture
@@ -122,7 +126,15 @@ Still open (later milestones): app.compatibility rules for an existing app · Co
 - **app.compatibility** ([docs](https://developer.atlassian.com/platform/forge/app-compatibility/)): `jira: { required: true }`, `confluence: { required: false }`. One installation id and shared storage. Install on Jira first, then `forge install -p confluence`. The required app can only be changed, or compatibility removed, when there are no installations. **Multi-app apps "can only be listed on Marketplace as paid apps; free listings are not supported."**
 - **Confluence REST v2** (OpenAPI spec): `POST /wiki/api/v2/pages` (`spaceId`, `status`, `title`, `body: { representation: 'storage', value }`), `PUT /wiki/api/v2/pages/{id}` (`id`, `status`, `title`, `body`, `version.number`), `GET /wiki/api/v2/spaces/{id}/pages?title=`. Scopes `read:page:confluence`, `write:page:confluence`. Both work with `asApp` from the queue consumer.
 
+### Verified for the macro and M4 (10 Dec)
+- **macro** ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/modules/macro/)): `key`, `title`, `description`, `resource`, `render: native`, `resolver`, `config: true` with `ForgeReconciler.addConfig` and `useConfig`. A config Select cannot load options from a resolver, so the run id is a text field.
+- **rovo:skill** (Preview, [docs](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-skill/)): `key`, `source.dir` with a `SKILL.md` whose `name` matches the folder, `dependencies.tools` (action keys). The agent lists it under `skills`.
+- **rovo:mcp** (Preview, [docs](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)): one per app, `key`, `name` (max 30), `tools` (action keys). External clients use `https://mcp.atlassian.com/forge/<appId>` with OAuth, after an admin enables the tools under Connected apps.
+- **app.rovo** ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/#rovo)): required with those modules from 5 Jan 2027: `tag` (max 8), `description` (max 100), `keywords` (max 50 characters together).
+
 ### Open questions
+- Is Rovo available on the demo and judging sites? It is not on tanushpavan3, and the Best Agents entry needs it for the video.
+- Do the actions' `asUser` checks work when an MCP client or an automation rule calls them?
 - Does a user other than me get an access prompt on first view of the panel (the `asUser` check)? I got none as the installing admin.
 - Is there a way to show the issue panel without the admin's "Show for all work items" step? I found none.
 - Is a queue `concurrency.key` scoped per installation? I assume yes (the queue itself is). I use one key with limit 1 so findings are processed one at a time, which makes the dedup read-then-write safe.

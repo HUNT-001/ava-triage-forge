@@ -7,7 +7,7 @@
 1. AVA posts each report to a Forge web trigger.
 2. Each distinct bug becomes **one** Jira issue, with an evidence table (run, step, PC, instruction, RTL value, ISS value) and the exact command to reproduce it.
 3. The same bug in a later run is added to the existing issue as a comment instead of opening a duplicate. Bugs are matched by *signature*: mismatch type + field + instruction.
-4. The **AVA Triage** Rovo agent answers "what is wrong here and how do I reproduce it?", "which other bugs share a root cause?" and "what did last night's run find?" from stored evidence, never from guesses.
+4. The **AVA Triage** Rovo agent answers "what is wrong here and how do I reproduce it?", "which other bugs share a root cause?", "can we sign off?" and "what regressed?" from stored evidence, never from guesses. The same tools are available over MCP.
 
 Codegeist 2026 · Apps for Specialized Industries (semiconductor verification) · Rovo agent
 
@@ -20,7 +20,8 @@ AVA run ──POST bug_report.json──▶ webtrigger ava-ingest   token check,
                                               └─ Jira REST   create / comment / reopen, issue property "ava"
 Confluence: one sign-off page per run (verdict, new / regressed / recurring / fixed bugs with Jira links)
 Jira admin page: project, Confluence space, token, web trigger URL, "Load sample run", recent runs
-Rovo agent "AVA Triage" ──actions──▶ get-ava-bug · find-similar-ava-bugs · ava-run-summary
+Rovo agent "AVA Triage" + skill "ava-triage-playbook" ──actions──▶ get-ava-bug · find-similar-ava-bugs
+MCP server "AVA Triage" (same actions as tools)                     ava-run-summary · ava-signoff-status · ava-regressions
 ```
 
 Each report is one *test* (its `reprocmd` plus RTL log name). Each distinct bug is one *finding*, matched by signature: `sha256("type|field|mnemonic")[:12]`, the same as in [ava-relate-graph](../ava-relate-graph). A finding is:
@@ -97,6 +98,29 @@ The web trigger answers `401` without the right `x-ava-token`, `400` for anythin
 
 Then open Rovo chat in Jira, pick **AVA Triage** and ask *"Explain AVA-1"*.
 
+## Rovo and MCP
+
+| Tool | Answers |
+|---|---|
+| `get-ava-bug` | what is wrong in this issue, RTL vs ISS, how to reproduce it |
+| `find-similar-ava-bugs` | which bugs probably share a root cause |
+| `ava-run-summary` | what a run found |
+| `ava-signoff-status` | whether the latest run can be signed off, and what blocks it |
+| `ava-regressions` | what was fixed and came back |
+
+All are read-only, and each checks that the person asking can see the issue or the AVA project in Jira. The triage playbook in [`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md) is packaged as a Rovo skill: when to call which tool, how to map a mismatch to a hardware unit, and when a run counts as signed off.
+
+### Use the tools from an MCP client
+
+`rovo:mcp` is a Forge Preview feature, and external access is off until an admin turns it on:
+
+1. In [Atlassian Administration](https://admin.atlassian.com): **Apps → Sites → your site → Connected apps → AVA Triage**, open the app details and turn on the tools you want to expose.
+2. Add the server to your client. The URL ends in the app id from `manifest.yml`:
+   ```bash
+   claude mcp add --transport http ava-triage https://mcp.atlassian.com/forge/e523e228-b4b1-47e3-ac50-8cc4b08c5cd9
+   ```
+3. Sign in when the client opens the consent screen, pick the site, then ask *"Can we sign off the latest AVA run?"*
+
 ## Tests
 
 ```bash
@@ -108,7 +132,8 @@ They cover the decoder, signature parity with the Python graph, input rejection 
 ## Layout
 
 ```
-manifest.yml           web trigger, queue consumer, SQL, admin page, issue property index, Rovo agent
+manifest.yml           web trigger, queue consumer, SQL, UI modules, macro, Rovo agent, skill and MCP server
+skills/                the triage playbook (Rovo skill)
 src/index.js           web trigger, migrations trigger, Rovo action handlers
 src/pipeline.js        validate, parse and enqueue (web trigger and "Load sample run")
 src/consumer.js        queue consumer: Jira create / comment / reopen, fixes
@@ -133,6 +158,7 @@ scripts/               send a report from bash or PowerShell
 - [x] Jira issue panel (UI Kit) showing RTL vs ISS side by side with the context window
 - [x] Confluence page per run: verification sign-off with new, recurring and fixed bugs
 - [x] Confluence macro showing a run's live sign-off status
+- [x] Rovo skill, sign-off and regression tools, MCP server
 - [ ] GitHub Action in AVA that posts every `bug_report.json` after a run
 - [ ] Teamwork Graph: link each issue to the commit and PR that touched the failing unit
 - [ ] Demo video (under 5 minutes) on a live Jira site

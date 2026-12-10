@@ -107,6 +107,13 @@ export async function userCanSee(issueKey) {
   return res.ok;
 }
 
+export async function userCanSeeProject(projectKey) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/project/${projectKey}`, {
+    headers: { Accept: 'application/json' },
+  });
+  return res.ok;
+}
+
 // ---- admin page --------------------------------------------------------------
 export async function searchProjects(query = '') {
   const out = await call(route`/rest/api/3/project/search?maxResults=50&orderBy=name&query=${query}`);

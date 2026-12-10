@@ -1,9 +1,12 @@
 // Forge entry points: the ingest web trigger, the queue consumer, schema
 // migrations, the admin page resolvers and the Rovo agent's actions.
-import { checkToken } from './config.js';
-import { TriageError, evidenceText } from './core/triage.js';
+import { checkToken, getConfig } from './config.js';
+import { regressionsText, signoffText } from './core/answers.js';
+import { RUN_ID_RE, TriageError, evidenceText } from './core/triage.js';
 import * as db from './db.js';
+import * as jira from './jira.js';
 import { ingestReport } from './pipeline.js';
+import { signoffStatus } from './signoff-data.js';
 
 export { consume } from './consumer.js';
 export { handler as adminResolver } from './resolvers.js';
@@ -57,7 +60,16 @@ export async function migrate() {
   }
 }
 
-// ---- Rovo actions --------------------------------------------------------
+// ---- Rovo actions and MCP tools ------------------------------------------
+// They read the app's own storage, so first check that the person asking can
+// see the issue, or the AVA project, in Jira.
+const NO_ACCESS = 'You do not have access to this in Jira, so I cannot show its verification data.';
+
+async function canSeeProject() {
+  const { projectKey } = await getConfig();
+  return Boolean(projectKey) && jira.userCanSeeProject(projectKey);
+}
+
 const issueKeyFrom = (payload) => String(payload?.issueKey || payload?.context?.jira?.issueKey || '').trim();
 
 const fmt = (r) => `${r.issueKey}: ${r.type} on ${r.mnemonic} (${r.field}), ${r.hits} hit(s), ${r.state}`;
@@ -65,6 +77,7 @@ const fmt = (r) => `${r.issueKey}: ${r.type} on ${r.mnemonic} (${r.field}), ${r.
 export async function getAvaBug(payload) {
   const key = issueKeyFrom(payload);
   if (!key) return 'Give me a Jira issue key, for example AVA-12.';
+  if (!(await jira.userCanSee(key))) return NO_ACCESS;
   await db.ensureSchema();
   const f = await db.findingForIssue(key);
   if (!f) return `${key} was not created by AVA Triage, so I have no verification evidence for it.`;
@@ -78,6 +91,7 @@ export async function getAvaBug(payload) {
 export async function findSimilarAvaBugs(payload) {
   const key = issueKeyFrom(payload);
   if (!key) return 'Give me the key of an issue AVA Triage created.';
+  if (!(await jira.userCanSee(key))) return NO_ACCESS;
   await db.ensureSchema();
   const me = await db.findingForIssue(key);
   if (!me) return 'Give me the key of an issue AVA Triage created.';
@@ -94,6 +108,7 @@ export async function findSimilarAvaBugs(payload) {
 export async function avaRunSummary(payload) {
   const runId = String(payload?.runId || '').trim();
   if (!runId) return 'Give me a run id, for example run-2026-12-03.';
+  if (!(await canSeeProject())) return NO_ACCESS;
   await db.ensureSchema();
   const run = await db.getRun(runId);
   if (!run) return `No report has been received for run ${runId}.`;
@@ -106,4 +121,28 @@ export async function avaRunSummary(payload) {
     `Regressed bugs: ${list(f.regressed)}.`,
     `Fixed in this run: ${list(f.fixed)}.`,
   ].join('\n');
+}
+
+// An optional run id: undefined when not given, null when it is not one.
+const optionalRunId = (payload) => {
+  const id = String(payload?.runId || '').trim();
+  if (!id) return undefined;
+  return RUN_ID_RE.test(id) ? id : null;
+};
+
+export async function avaSignoffStatus(payload) {
+  const runId = optionalRunId(payload);
+  if (runId === null) return 'That is not a run id. Leave it empty for the latest run.';
+  if (!(await canSeeProject())) return NO_ACCESS;
+  const status = await signoffStatus(runId);
+  if (status) return signoffText(status);
+  return runId ? `No report has been received for run ${runId}.` : 'AVA Triage has not received a run yet.';
+}
+
+export async function avaRegressions(payload) {
+  const runId = optionalRunId(payload);
+  if (runId === null) return 'That is not a run id. Leave it empty for all recent regressions.';
+  if (!(await canSeeProject())) return NO_ACCESS;
+  await db.ensureSchema();
+  return regressionsText(await db.regressions(runId), runId);
 }

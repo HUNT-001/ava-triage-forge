@@ -291,6 +291,14 @@ export async function eventsForSig(sig) {
   return rows.map((r) => ({ runId: r.run_id, kind: r.kind, at: r.at }));
 }
 
+// Every time a bug came back after a fix, newest first.
+export async function regressions(runId) {
+  const rows = await q(`SELECT e.run_id, f.issue_key, f.type, f.mnemonic, f.state
+    FROM finding_events e JOIN findings f ON f.sig = e.sig
+    WHERE e.kind = 'regressed' ${runId ? 'AND e.run_id = ?' : ''} ORDER BY e.at DESC LIMIT 25`, ...(runId ? [runId] : []));
+  return rows.map((r) => ({ runId: r.run_id, issueKey: r.issue_key, type: r.type, mnemonic: r.mnemonic, state: r.state }));
+}
+
 // ---- reset -------------------------------------------------------------------
 export async function deleteFinding(sig) {
   await q('DELETE FROM occurrences WHERE sig = ?', sig);
