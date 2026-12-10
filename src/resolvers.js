@@ -1,5 +1,8 @@
 // Resolvers for the Jira admin page.
-import Resolver from '@forge/resolver';
+// @forge/resolver is CommonJS (exports.default); the Forge ESM bundle hands back the
+// namespace object, so take .default when it is there.
+import ResolverModule from '@forge/resolver';
+const Resolver = ResolverModule.default ?? ResolverModule;
 import { webTrigger } from '@forge/api';
 import { getConfig, rotateToken, saveConfig, tokenMeta } from './config.js';
 import { TriageError } from './core/triage.js';
