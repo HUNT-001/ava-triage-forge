@@ -67,6 +67,11 @@ migrationRunner
     at VARCHAR(32) NOT NULL,
     PRIMARY KEY (sig, run_id),
     KEY idx_events_run (run_id)
+  )`)
+  .enqueue('v006_run_tests', `CREATE TABLE IF NOT EXISTS run_tests (
+    run_id VARCHAR(80) NOT NULL,
+    test_key VARCHAR(16) NOT NULL,
+    PRIMARY KEY (run_id, test_key)
   )`);
 
 // Apply pending migrations once per warm function instance. The runner
@@ -82,7 +87,8 @@ const now = () => new Date().toISOString();
 const str = (v, n) => (v === null || v === undefined ? null : String(v).slice(0, n));
 
 // ---- runs ------------------------------------------------------------------
-export async function recordReport(runId, status) {
+export async function recordReport(runId, status, testKey) {
+  await q('INSERT IGNORE INTO run_tests (run_id, test_key) VALUES (?, ?)', runId, testKey);
   await q(`INSERT INTO runs (run_id, received_at, status, reports) VALUES (?, ?, ?, 1)
     ON DUPLICATE KEY UPDATE reports = reports + 1,
       status = IF(status = 'failed', 'failed', VALUES(status))`, runId, now(), str(status, 32));
@@ -95,13 +101,44 @@ export async function bumpRun(runId, outcome, by = 1) {
   await q(`UPDATE runs SET ${col} = ${col} + ? WHERE run_id = ?`, by, runId);
 }
 
+// `reports` on the way out is the number of distinct tests in the run, so a
+// report sent twice counts once. Runs stored before run_tests existed are
+// counted from their occurrences, or keep the old number if they have none.
+async function withTestCounts(runs) {
+  if (!runs.length) return runs;
+  const ids = runs.map((r) => r.run_id);
+  const marks = ids.map(() => '?').join(', ');
+  const rows = await q(`SELECT run_id, COUNT(*) AS n FROM (
+      SELECT run_id, test_key FROM run_tests WHERE run_id IN (${marks})
+      UNION SELECT run_id, test_key FROM occurrences WHERE run_id IN (${marks})
+    ) t GROUP BY run_id`, ...ids, ...ids);
+  const counts = new Map(rows.map((r) => [r.run_id, Number(r.n)]));
+  return runs.map((r) => ({ ...r, reports: counts.get(r.run_id) ?? r.reports }));
+}
+
 export async function getRun(runId) {
-  const [r] = await q('SELECT * FROM runs WHERE run_id = ?', runId);
+  const [r] = await withTestCounts(await q('SELECT * FROM runs WHERE run_id = ?', runId));
   return r ?? null;
 }
 
-export const recentRuns = (limit = 10) =>
-  q(`SELECT * FROM runs ORDER BY received_at DESC LIMIT ${Number(limit) | 0}`);
+export const recentRuns = async (limit = 10) =>
+  withTestCounts(await q(`SELECT * FROM runs ORDER BY received_at DESC LIMIT ${Number(limit) | 0}`));
+
+// Issue keys each run touched (seen failing or fixed), for the admin page.
+export async function issuesForRuns(runIds) {
+  if (!runIds.length) return {};
+  const marks = runIds.map(() => '?').join(', ');
+  const rows = await q(`SELECT o.run_id, f.issue_key FROM occurrences o JOIN findings f ON f.sig = o.sig
+      WHERE o.run_id IN (${marks})
+    UNION SELECT e.run_id, f.issue_key FROM finding_events e JOIN findings f ON f.sig = e.sig
+      WHERE e.run_id IN (${marks})
+    UNION SELECT fixed_run_id AS run_id, issue_key FROM findings WHERE fixed_run_id IN (${marks})`,
+  ...runIds, ...runIds, ...runIds);
+  const out = {};
+  for (const r of rows) (out[r.run_id] ??= []).push(r.issue_key);
+  for (const keys of Object.values(out)) keys.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  return out;
+}
 
 // Issues per outcome in one run, for the run summary.
 export async function runFindings(runId) {

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, CodeBlock, DynamicTable, Heading, Inline, Label, Lozenge, SectionMessage, Select, Spinner, Stack,
-  Text, Textfield,
+  Box, Button, DynamicTable, Frame, Heading, Inline, Label, Link, Lozenge, SectionMessage, Select, Spinner, Stack,
+  Text, useProductContext,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { events, invoke } from '@forge/bridge';
+import { checklist, formatTime, issueSearchPath } from '../core/admin.js';
 
 const projectOption = (p) => ({ label: `${p.name} (${p.key})`, value: p.key });
 const spaceOption = (s) => ({ label: `${s.name} (${s.key})`, value: s.id, space: s });
@@ -19,6 +20,68 @@ function Section({ title, children }) {
   );
 }
 
+const MAX_ISSUE_LINKS = 6;
+const RUN_STATUS = { passed: 'success', failed: 'removed' };
+
+// A count that stands out only when it is not zero.
+const count = (n, appearance) => (Number(n) > 0 ? <Lozenge appearance={appearance} isBold>{String(n)}</Lozenge> : <Text>0</Text>);
+
+function Checklist({ items }) {
+  const left = items.filter((i) => !i.done && !i.optional).length;
+  return (
+    <Section title={left ? `Setup: ${left} step(s) left` : 'Setup complete'}>
+      {items.map((i) => (
+        <Inline key={i.id} space="space.100" alignBlock="center">
+          <Lozenge appearance={i.done ? 'success' : i.optional ? 'default' : 'moved'}>
+            {i.done ? 'Done' : i.optional ? 'Optional' : 'To do'}
+          </Lozenge>
+          <Text>{i.label}</Text>
+        </Inline>
+      ))}
+    </Section>
+  );
+}
+
+function RunIssues({ keys }) {
+  if (!keys.length) return <Text>-</Text>;
+  return (
+    <Inline space="space.100" shouldWrap>
+      {keys.slice(0, MAX_ISSUE_LINKS).map((k) => <Link key={k} href={`/browse/${k}`} openNewTab>{k}</Link>)}
+      {keys.length > MAX_ISSUE_LINKS && (
+        <Link href={issueSearchPath(keys)} openNewTab>{`all ${keys.length}`}</Link>
+      )}
+    </Inline>
+  );
+}
+
+function Runs({ runs }) {
+  const context = useProductContext();
+  const columns = ['Run', 'Received', 'Status', 'Tests', 'New', 'Recurring', 'Regressed', 'Fixed', 'Issues'];
+  return (
+    <DynamicTable
+      caption="Recent runs"
+      head={{ cells: columns.map((c) => ({ key: c, content: c })) }}
+      rows={runs.map((r) => ({
+        key: r.run_id,
+        cells: [
+          r.issues?.length
+            ? <Link href={issueSearchPath(r.issues)} openNewTab>{r.run_id}</Link>
+            : <Text>{r.run_id}</Text>,
+          <Text>{formatTime(r.received_at, context?.locale, context?.timezone)}</Text>,
+          <Lozenge appearance={RUN_STATUS[r.status] || 'default'}>{r.status}</Lozenge>,
+          <Text>{String(r.reports)}</Text>,
+          count(r.new_count, 'new'),
+          count(r.recurring_count, 'inprogress'),
+          count(r.regressed_count, 'removed'),
+          count(r.fixed_count, 'success'),
+          <RunIssues keys={r.issues || []} />,
+        ].map((content, i) => ({ key: String(i), content })),
+      }))}
+      emptyView="No runs yet"
+    />
+  );
+}
+
 function App() {
   const [state, setState] = useState(null);
   const [error, setError] = useState(null);
@@ -26,7 +89,6 @@ function App() {
   const [busy, setBusy] = useState(null);
   const [projects, setProjects] = useState([]);
   const [project, setProject] = useState(null);
-  const [newToken, setNewToken] = useState(null);
 
   const load = async () => {
     try {
@@ -48,7 +110,13 @@ function App() {
     }
   };
 
-  useEffect(() => { load(); search(); }, []);
+  useEffect(() => {
+    load();
+    search();
+    // The token is generated inside the frame; refresh the checklist after.
+    const subscription = events.on('ava.token-changed', load);
+    return () => { subscription.then((s) => s.unsubscribe()); };
+  }, []);
 
   const run = async (name, fn) => {
     setBusy(name);
@@ -75,11 +143,6 @@ function App() {
     await load();
   });
 
-  const rotate = () => run('token', async () => {
-    setNewToken(await invoke('rotateToken'));
-    await load();
-  });
-
   const sample = () => run('sample', async () => {
     const out = await invoke('loadSample');
     if (!out.ok) return setError(out.error);
@@ -103,6 +166,8 @@ function App() {
           <Text>The project comes from a Forge variable. Save a project here to replace it.</Text>
         </SectionMessage>
       )}
+
+      <Checklist items={checklist(state || {})} />
 
       <Section title="1. Jira project">
         <Label labelFor="project">Project for AVA bugs</Label>
@@ -137,21 +202,9 @@ function App() {
         )}
       </Section>
 
-      <Section title="3. Ingest URL and token">
-        <Label labelFor="url">Web trigger URL (POST each bug_report.json here with {'?run=<run id>'})</Label>
-        <Textfield id="url" value={state?.url || ''} isReadOnly isMonospaced />
-        {state?.token
-          ? <Text>Token ending in …{state.token.last4}, created {state.token.createdAt}.</Text>
-          : <Text>No token yet. Generate one; AVA sends it in the x-ava-token header.</Text>}
-        <Inline space="space.100">
-          <Button isDisabled={busy === 'token'} onClick={rotate}>{state?.token ? 'Rotate token' : 'Generate token'}</Button>
-        </Inline>
-        {newToken && (
-          <SectionMessage appearance="warning" title="Copy this token now. It is shown only once.">
-            <Textfield value={newToken.token} isReadOnly isMonospaced />
-            <CodeBlock language="bash" text={`curl -X POST "${state?.url}?run=run-1" -H "x-ava-token: ${newToken.token}" -H "Content-Type: application/json" --data-binary @bug_report.json`} />
-          </SectionMessage>
-        )}
+      <Section title="3. Connect AVA">
+        <Text>AVA posts each bug_report.json to the URL below with {'?run=<run id>'} and the token.</Text>
+        <Frame resource="connect-frame" />
       </Section>
 
       <Section title="4. Try it">
@@ -160,17 +213,7 @@ function App() {
           <Button appearance="primary" isDisabled={!configured || busy === 'sample'} onClick={sample}>Load sample run</Button>
           <Button isDisabled={Boolean(busy)} onClick={() => run('refresh', load)}>Refresh</Button>
         </Inline>
-        <DynamicTable
-          caption="Recent runs"
-          head={{ cells: ['Run', 'Received', 'Status', 'Reports', 'New', 'Recurring', 'Regressed', 'Fixed'].map((c) => ({ key: c, content: c })) }}
-          rows={(state?.runs || []).map((r) => ({
-            key: r.run_id,
-            cells: [
-              r.run_id, r.received_at, r.status, r.reports, r.new_count, r.recurring_count, r.regressed_count, r.fixed_count,
-            ].map((c, i) => ({ key: String(i), content: String(c) })),
-          }))}
-          emptyView="No runs yet"
-        />
+        <Runs runs={state?.runs || []} />
       </Section>
     </Stack>
   );

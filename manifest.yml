@@ -175,6 +175,8 @@ app:
 resources:
   - key: admin-ui
     path: src/frontend/admin.jsx
+  - key: connect-frame
+    path: static/connect
   - key: panel-ui
     path: src/frontend/panel.jsx
   - key: context-ui

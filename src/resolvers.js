@@ -25,6 +25,8 @@ resolver.define('getState', async () => {
   try {
     await db.ensureSchema();
     runs = await db.recentRuns(10);
+    const issues = await db.issuesForRuns(runs.map((r) => r.run_id));
+    runs = runs.map((r) => ({ ...r, issues: issues[r.run_id] || [] }));
   } catch (e) {
     console.warn('could not read runs', e.message);
   }

@@ -99,7 +99,7 @@ export async function avaRunSummary(payload) {
   const f = await db.runFindings(runId);
   const list = (rows) => (rows.length ? rows.map((r) => `${r.issue_key} (${r.type} on ${r.mnemonic})`).join(', ') : 'none');
   return [
-    `Run ${runId}: ${run.reports} report(s), received ${run.received_at}, comparator status ${run.status}.`,
+    `Run ${runId}: ${run.reports} test(s), received ${run.received_at}, comparator status ${run.status}.`,
     `New bugs: ${list(f.new)}.`,
     `Recurring bugs: ${list(f.recurring)}.`,
     `Regressed bugs: ${list(f.regressed)}.`,

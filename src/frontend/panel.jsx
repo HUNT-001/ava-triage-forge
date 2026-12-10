@@ -1,5 +1,6 @@
 import React from 'react';
-import ForgeReconciler, { CodeBlock, DynamicTable, Heading, Inline, Lozenge, Stack, Text } from '@forge/react';
+import ForgeReconciler, { CodeBlock, DynamicTable, Heading, Inline, Lozenge, Stack, Text, useProductContext } from '@forge/react';
+import { formatTime } from '../core/admin.js';
 import { Bold, Evidence, StateLozenge } from './shared.jsx';
 
 const table = (columns, rows) => ({
@@ -48,6 +49,7 @@ function Context({ rows }) {
 
 function Panel({ data }) {
   const { latest } = data;
+  const context = useProductContext();
   return (
     <Stack space="space.200">
       <Inline space="space.100" alignBlock="center">
@@ -83,7 +85,7 @@ function Panel({ data }) {
           <Text>{h.runId}</Text>,
           <Lozenge appearance={RESULT[h.result]?.appearance || 'default'}>{RESULT[h.result]?.label || h.result}</Lozenge>,
           <Text>{String(h.occurrences)}</Text>,
-          <Text>{h.at ? h.at.slice(0, 16).replace('T', ' ') + ' UTC' : '-'}</Text>,
+          <Text>{formatTime(h.at, context?.locale, context?.timezone)}</Text>,
         ]))}
         rowsPerPage={10}
       />

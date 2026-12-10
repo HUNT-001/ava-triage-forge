@@ -24,7 +24,7 @@ export async function ingestReport(body, runId = defaultRunId()) {
   const report = parseReport(body);
   const { testKey, events } = reportEvents(report, runId);
   await db.ensureSchema();
-  await db.recordReport(runId, report.status);
+  await db.recordReport(runId, report.status, testKey);
   const jobIds = [];
   for (const batch of batches(events)) {
     const { jobId } = await queue.push(batch.map((e) => ({ body: e, concurrency: CONCURRENCY })));

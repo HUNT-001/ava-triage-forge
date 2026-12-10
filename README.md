@@ -36,6 +36,7 @@ You need Node 24, the Forge CLI 16 (`npm i -g @forge/cli`) and an Atlassian site
 ```bash
 npm install
 forge login
+npm run build          # bundles the copy-button frame into static/
 forge deploy -e development
 forge install -e development --product jira --site <your-site>.atlassian.net
 ```
@@ -44,7 +45,7 @@ Then, as a Jira admin, open **Apps → Manage apps → AVA Triage → Configure*
 
 1. pick the Jira project (the app uses its Bug type, or Task),
 2. optionally pick a Confluence space for sign-off pages,
-3. press **Generate token** and copy it (it is shown once), and copy the web trigger URL,
+3. press **Generate token** and copy it (it is shown once), then copy the ready-made curl, PowerShell or GitHub Actions snippet,
 4. press **Load sample run** to send three real AVA reports through the pipeline.
 
 Open one of the new issues. **AVA finding** in the right-hand column shows state, hits and runs. For the full evidence, add the **AVA evidence** panel from the issue's apps button, then choose **Show for all work items** in the panel menu so it is there on every AVA bug. It shows RTL vs ISS with the differing field highlighted, the steps around the divergence, the reproduce command and the history across runs.
@@ -86,6 +87,7 @@ src/config.js          per-install config and ingest token in KVS
 src/resolvers.js       admin page resolvers
 src/issue.js           issue panel and issue context backend
 src/frontend/          admin page, issue panel and issue context (UI Kit)
+src/connect/           "Connect AVA" frame with copy buttons (Custom UI, built to static/)
 src/core/              pure logic: parsing, signatures, planning, ADF, backoff (no Forge imports)
 fixtures/              real AGENT_D bug reports
 scripts/               send a report from bash or PowerShell

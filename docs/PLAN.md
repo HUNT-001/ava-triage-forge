@@ -18,7 +18,9 @@ Lifecycle verified on AVA-1 (10 Dec), checking the issue, its comments and the S
 | lc-3-fail | `bug_report_reg.json` | regressed, `regressed_run_id` set, `fixed_run_id` cleared, hits 4, run regressed 1 | reopened to To Do, "Regressed" comment |
 | lc-3-fail again | same | unchanged (only the run's report count) | no new comment |
 
-**M2 is deployed (development, 3.6.0), the UI is not yet checked in the browser.** Issue panel "AVA evidence" (diff table, context window, instruction, repro command, history) and issue context "AVA finding" (state, hits, runs; lozenge from dynamic properties), both only on issues with the `ava` property. New table `finding_events` keeps "fixed in run X" after a later regression. Runs m2-pass and m2-fail went through it without errors. 24 node tests pass, `forge lint` is clean.
+**Admin page polish is done and checked in the browser (3.7.0):** setup checklist, a "Connect AVA" frame with copy buttons and curl / PowerShell / GitHub Actions snippets, runs linked to their issues, local times, status lozenges, and "Tests" counting distinct tests per run (new table `run_tests`). The bash and PowerShell snippets both got a 202 from dev. Deploys now need `npm run build` first (`npm run deploy` does both).
+
+**M2 is deployed, the issue views are not yet checked in the browser.** Issue panel "AVA evidence" (diff table, context window, instruction, repro command, history) and issue context "AVA finding" (state, hits, runs; lozenge from dynamic properties), both only on issues with the `ava` property. New table `finding_events` keeps "fixed in run X" after a later regression. Runs m2-pass and m2-fail went through it without errors. 29 node tests pass, `forge lint` is clean.
 
 Left for M2: open AVA-1, add the panel (or "Show for all work items"), check both views. The dashboard gadget is skipped for now.
 
@@ -111,7 +113,7 @@ Still open (later milestones): app.compatibility rules for an existing app · Co
 - **jira:issuePanel** ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-panel/)): `title`, `icon`, `resource`, `render: native`, `resolver`, `displayConditions`. It is not shown automatically: a user adds it from the issue's button, or a Jira admin picks "Show for all work items" in the panel menu.
 - **jira:issueContext** ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-context/)): `title`, `label`, `status`, `dynamicProperties.function` returning `{ status: { type: 'lozenge', value: { label, type } } }`. Replaces the deprecated `jira:issueGlance`.
 - **Display conditions** ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/display-conditions/entity-property-conditions/)): `entityPropertyExists: { entity: issue, propertyKey: ava }`.
-- **UI Kit**: `CodeBlock` has no documented copy button and I found no clipboard API for UI Kit, so the repro command is a wrapped code block to select and copy. Bold text is `<Text weight="bold">`.
+- **UI Kit**: `CodeBlock` has no documented copy button and UI Kit cannot write to the clipboard, so the panel's repro command is a wrapped code block to select and copy. A `Frame` ([docs](https://developer.atlassian.com/platform/forge/ui-kit/components/frame/)) renders a Custom UI resource that can (one per module); it can `invoke` the module's resolvers and exchange `events` with the page. The admin page uses this. Bold text is `<Text weight="bold">`.
 - Resolver `context.extension` is not guaranteed tamper-proof, so the panel resolver checks as the user that they can see the issue before returning evidence.
 
 ### Open questions
