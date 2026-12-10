@@ -7,6 +7,7 @@ import { ingestReport } from './pipeline.js';
 
 export { consume } from './consumer.js';
 export { handler as adminResolver } from './resolvers.js';
+export { handler as issueResolver, contextStatus } from './issue.js';
 
 const reply = (statusCode, obj) => ({
   statusCode,

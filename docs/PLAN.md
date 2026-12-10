@@ -5,11 +5,22 @@ Bonus entries: Best Agents (primary), Best app with Atlassian MCP, Best Marketpl
 Judging, equal weight: technical implementation (non-trivial, no single hardcoded path), design (complete product, not a PoC), impact, innovation, presentation.
 Theme: put the right context in front of the team at the right moment. Pitch line: the moment an engineer opens a verification bug, the RTL-vs-ISS evidence is already there.
 
-## State on 4 Dec
-M1 code is done and deployed to development as app version 3 (major bump for the `sql` module and the `read:space:confluence` scope), and the install on tanushpavan3.atlassian.net is upgraded. 17 node tests pass and `forge lint` is clean. The Forge bundler accepts the JSON fixture imports in `src/samples.js`.
-- Ingest validates, checks the per-install KVS token, records the run in SQL, enqueues one event per finding plus one test event, and answers 202. A consumer (900 s, concurrency 1) does the Jira work with 429 backoff and queue retries.
-- Config, project, issue type, space and token live in KVS and are set from the admin page. The Forge variables JIRA_PROJECT_KEY and AVA_INGEST_TOKEN still exist on development and only apply until a project is saved or a token is generated.
-- End-to-end check pending: "Load sample run" on the admin page, then send-report with the generated token.
+## State on 10 Dec
+**M1 is done and verified** on tanushpavan3.atlassian.net: the admin page saves project AVA, the sample run and a posted run recurred the existing issues.
+
+Lifecycle verified on AVA-1 (10 Dec), checking the issue, its comments and the SQL rows after each step:
+
+| Run | Report | Finding row | Jira |
+|---|---|---|---|
+| lc-1-fail | `bug_report_reg.json` | open, hits 3, run recurring 1 | To Do, "Seen again" comment |
+| lc-2-pass | `bug_report_reg_pass.json` | fixed, `fixed_run_id` set, test passed, run fixed 1 | "Fixed in run" comment |
+| (I moved the issue to Done) | | | Done |
+| lc-3-fail | `bug_report_reg.json` | regressed, `regressed_run_id` set, `fixed_run_id` cleared, hits 4, run regressed 1 | reopened to To Do, "Regressed" comment |
+| lc-3-fail again | same | unchanged (only the run's report count) | no new comment |
+
+**M2 is deployed (development, 3.6.0), the UI is not yet checked in the browser.** Issue panel "AVA evidence" (diff table, context window, instruction, repro command, history) and issue context "AVA finding" (state, hits, runs; lozenge from dynamic properties), both only on issues with the `ava` property. New table `finding_events` keeps "fixed in run X" after a later regression. Runs m2-pass and m2-fail went through it without errors. 24 node tests pass, `forge lint` is clean.
+
+Left for M2: open AVA-1, add the panel (or "Show for all work items"), check both views. The dashboard gadget is skipped for now.
 
 ## Target architecture
 ```
@@ -18,7 +29,7 @@ AVA / GitHub Action ─POST report─▶ webtrigger ava-ingest   (validate, auth
                                               ├─ Forge SQL   runs, findings, occurrences, tests
                                               ├─ Jira REST   create/comment, issue property ava.sig
                                               └─ Confluence  sign-off page per run (when installed)
-Jira: issue panel (RTL vs ISS + context window) · issue glance · admin page · (dashboard gadget)
+Jira: issue panel (RTL vs ISS + context window) · issue context · admin page · (dashboard gadget)
 Confluence: macro "AVA sign-off" (live run status)
 Rovo: agent AVA Triage · actions · rovo:skill · rovo:mcp exposes the same actions as tools
 ```
@@ -39,6 +50,7 @@ Rovo: agent AVA Triage · actions · rovo:skill · rovo:mcp exposes the same act
 - `runs(run_id PK, received_at, status, reports, new_count, recurring_count, fixed_count, confluence_page_id)`
 - `tests(test_key PK, last_run_id, last_passed, last_seen_at)`. test_key = sha256(reprocmd + rtl_log basename), so a report = one test.
 - `findings(sig PK, issue_key, type, field, mnemonic, first_run_id, last_run_id, hits, state)` where state is open / fixed / regressed.
+- `finding_events(sig, run_id PK, kind, at)` where kind is new / recurring / regressed / fixed.
 - `occurrences(id PK, sig, run_id, test_key, step, pc, instr, disasm, rtl_value, iss_value, rtl_entry_json, iss_entry_json, context_json, repro)`
 - Signature stays sha256("type|field|mnemonic")[:12], shared with ava-relate-graph.
 
@@ -55,7 +67,7 @@ Fixed = a finding whose test_key gets a report with `passed: true` (or without t
 
 **M2 Jira UX (by 9 Dec)**
 - Issue panel: RTL vs ISS table with the differing field highlighted, context window (steps around the divergence), decoded instruction, repro command with copy, occurrence history across runs.
-- Issue glance: hits, last run, state.
+- Issue context (`jira:issueContext`, since `jira:issueGlance` is deprecated): hits, last run, state.
 - Optional: dashboard gadget with open, fixed and regressed counts per run.
 
 **M3 Confluence sign-off (by 12 Dec)**
@@ -81,7 +93,7 @@ Fixed = a finding whose test_key gets a report with `passed: true` (or without t
 **M7 Submission (by 21 Dec)**: demo script, video under 5 minutes (covers each bonus entered), Devpost write-up with a write-up for each bonus.
 
 ## To verify in current docs before use
-Still open (later milestones): jira:issuePanel / jira:issueGlance UI Kit props · app.compatibility rules for an existing app · Confluence REST v2 create/update page as app · rovo:skill and rovo:mcp manifest fields · sharing-link distribution steps.
+Still open (later milestones): app.compatibility rules for an existing app · Confluence REST v2 create/update page as app · rovo:skill and rovo:mcp manifest fields · sharing-link distribution steps.
 
 ### Verified for M1 (4 Dec, developer.atlassian.com and the npm packages)
 - **Async events limits** ([limits-async-events](https://developer.atlassian.com/platform/forge/limits-async-events/)): max 50 events per push, 200 KB combined per push, 500 events per minute. For a consumer with `timeoutSeconds` > 55 a single event is capped at 100 KB.
@@ -95,7 +107,16 @@ Still open (later milestones): jira:issuePanel / jira:issueGlance UI Kit props �
 - **Issue properties**: `PUT /rest/api/3/issue/{key}/properties/{propertyKey}` (JSON up to 32 768 chars, `write:jira-work`), and `POST /rest/api/3/issue` accepts `properties: [{ key, value }]` so the property is set on create. JQL `issue.property[ava].sig = "…"` only works for paths indexed by a `jira:entityProperty` module (`entityType: issue`, `propertyKey`, `values: [{ path, type: string|text|number|date|user, searchAlias }]`, max 100 indexed values per app).
 - **Scopes**: project search, create meta, transitions, mypermissions and JQL search are all `read:jira-work` / `write:jira-work`, already granted. The Confluence space list (`GET /wiki/api/v2/spaces`) needs `read:space:confluence`; page create/update needs `write:page:confluence` (M3).
 
+### Verified for M2 (10 Dec, developer.atlassian.com)
+- **jira:issuePanel** ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-panel/)): `title`, `icon`, `resource`, `render: native`, `resolver`, `displayConditions`. It is not shown automatically: a user adds it from the issue's button, or a Jira admin picks "Show for all work items" in the panel menu.
+- **jira:issueContext** ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-context/)): `title`, `label`, `status`, `dynamicProperties.function` returning `{ status: { type: 'lozenge', value: { label, type } } }`. Replaces the deprecated `jira:issueGlance`.
+- **Display conditions** ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/display-conditions/entity-property-conditions/)): `entityPropertyExists: { entity: issue, propertyKey: ava }`.
+- **UI Kit**: `CodeBlock` has no documented copy button and I found no clipboard API for UI Kit, so the repro command is a wrapped code block to select and copy. Bold text is `<Text weight="bold">`.
+- Resolver `context.extension` is not guaranteed tamper-proof, so the panel resolver checks as the user that they can see the issue before returning evidence.
+
 ### Open questions
+- Does the first view of the panel ask each user to allow access (because of that `asUser` check)? Check in the browser.
+- Is there a way to show the issue panel without the admin's "Show for all work items" step? I found none.
 - Is a queue `concurrency.key` scoped per installation? I assume yes (the queue itself is). I use one key with limit 1 so findings are processed one at a time, which makes the dedup read-then-write safe.
 - The Confluence space picker only returns spaces once the app is also installed on Confluence (M3, `app.compatibility`). Until then the admin page says Confluence is not connected.
 - Does the Forge bundler accept JSON imports for the sample fixtures? (Answered during M1, see State.)

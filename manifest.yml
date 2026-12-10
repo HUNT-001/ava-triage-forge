@@ -16,6 +16,35 @@ modules:
       useAsConfig: true
       useAsGetStarted: true
 
+  # Shown only on issues this app created (they carry the `ava` property).
+  jira:issuePanel:
+    - key: ava-evidence-panel
+      title: AVA evidence
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      resource: panel-ui
+      render: native
+      resolver:
+        function: issue-resolver-fn
+      displayConditions:
+        entityPropertyExists:
+          entity: issue
+          propertyKey: ava
+
+  jira:issueContext:
+    - key: ava-finding-context
+      title: AVA finding
+      label: AVA finding
+      resource: context-ui
+      render: native
+      resolver:
+        function: issue-resolver-fn
+      dynamicProperties:
+        function: context-status-fn
+      displayConditions:
+        entityPropertyExists:
+          entity: issue
+          propertyKey: ava
+
   jira:entityProperty:
     - key: ava-issue-property
       entityType: issue
@@ -127,6 +156,10 @@ modules:
       handler: index.migrate
     - key: admin-resolver-fn
       handler: index.adminResolver
+    - key: issue-resolver-fn
+      handler: index.issueResolver
+    - key: context-status-fn
+      handler: index.contextStatus
     - key: get-ava-bug-fn
       handler: index.getAvaBug
     - key: find-similar-fn
@@ -142,6 +175,10 @@ app:
 resources:
   - key: admin-ui
     path: src/frontend/admin.jsx
+  - key: panel-ui
+    path: src/frontend/panel.jsx
+  - key: context-ui
+    path: src/frontend/context.jsx
 
 permissions:
   scopes:

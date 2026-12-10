@@ -59,6 +59,14 @@ migrationRunner
     KEY idx_occ_sig_run (sig, run_id),
     KEY idx_occ_test (test_key),
     KEY idx_occ_run (run_id)
+  )`)
+  .enqueue('v005_finding_events', `CREATE TABLE IF NOT EXISTS finding_events (
+    sig VARCHAR(12) NOT NULL,
+    run_id VARCHAR(80) NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    at VARCHAR(32) NOT NULL,
+    PRIMARY KEY (sig, run_id),
+    KEY idx_events_run (run_id)
   )`);
 
 // Apply pending migrations once per warm function instance. The runner
@@ -100,7 +108,9 @@ export async function runFindings(runId) {
   const present = await q(`SELECT DISTINCT f.sig, f.issue_key, f.type, f.field, f.mnemonic, f.first_run_id,
       f.regressed_run_id, f.state
     FROM occurrences o JOIN findings f ON f.sig = o.sig WHERE o.run_id = ?`, runId);
-  const fixed = await q('SELECT sig, issue_key, type, field, mnemonic FROM findings WHERE fixed_run_id = ?', runId);
+  // The event survives a later regression, which clears fixed_run_id.
+  const fixed = await q(`SELECT sig, issue_key, type, field, mnemonic FROM findings
+    WHERE fixed_run_id = ? OR sig IN (SELECT sig FROM finding_events WHERE run_id = ? AND kind = 'fixed')`, runId, runId);
   return {
     new: present.filter((f) => f.first_run_id === runId),
     regressed: present.filter((f) => f.first_run_id !== runId && f.regressed_run_id === runId),
@@ -204,4 +214,34 @@ export async function recentOccurrences(sig, limit = 5) {
 export async function runsForSig(sig) {
   return (await q(`SELECT run_id, MIN(seen_at) AS first_seen FROM occurrences WHERE sig = ?
     GROUP BY run_id ORDER BY first_seen ASC`, sig)).map((r) => r.run_id);
+}
+
+export async function latestOccurrence(sig) {
+  const [r] = await q(`SELECT run_id, step, pc, instr, disasm, rtl_value, iss_value, description, repro,
+      rtl_entry_json, iss_entry_json, context_json
+    FROM occurrences WHERE sig = ? ORDER BY seen_at DESC, step ASC LIMIT 1`, sig);
+  return r ?? null;
+}
+
+export async function seenRuns(sig) {
+  const rows = await q(`SELECT run_id, MIN(seen_at) AS at, COUNT(*) AS n FROM occurrences WHERE sig = ?
+    GROUP BY run_id ORDER BY at DESC LIMIT 50`, sig);
+  return rows.map((r) => ({ runId: r.run_id, at: r.at, occurrences: Number(r.n) }));
+}
+
+// ---- finding events ----------------------------------------------------------
+// What happened to a finding in a run: new, recurring, regressed or fixed.
+export async function addEvent(sig, runId, kind) {
+  await q(`INSERT INTO finding_events (sig, run_id, kind, at) VALUES (?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE kind = VALUES(kind)`, sig, runId, kind, now());
+}
+
+// A fix that another test of the same run disproved.
+export async function removeFixedEvent(sig, runId) {
+  await q(`DELETE FROM finding_events WHERE sig = ? AND run_id = ? AND kind = 'fixed'`, sig, runId);
+}
+
+export async function eventsForSig(sig) {
+  const rows = await q('SELECT run_id, kind, at FROM finding_events WHERE sig = ? ORDER BY at DESC LIMIT 50', sig);
+  return rows.map((r) => ({ runId: r.run_id, kind: r.kind, at: r.at }));
 }

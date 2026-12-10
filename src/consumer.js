@@ -44,7 +44,11 @@ export async function handleFinding({ runId, testKey, finding: f }, config) {
     state: nextState(action, known ?? { state: 'open' }), regressed: action === 'regress',
   });
   await db.addOccurrences(f.sig, runId, testKey, f.evidence);
-  if (OUTCOME[action]) await db.bumpRun(runId, OUTCOME[action]);
+  if (action === 'unfix') await db.removeFixedEvent(f.sig, runId);
+  if (OUTCOME[action]) {
+    await db.addEvent(f.sig, runId, OUTCOME[action]);
+    await db.bumpRun(runId, OUTCOME[action]);
+  }
   console.log(`run ${runId} test ${testKey} sig ${f.sig}: ${action} ${issueKey}`);
   return action;
 }
@@ -61,6 +65,7 @@ export async function handleTest(test) {
   for (const fx of fixes) {
     await jira.addComment(fx.issueKey, fixedComment(runId, testKey));
     await db.markFixed(fx.sig, runId);
+    await db.addEvent(fx.sig, runId, 'fixed');
     await db.bumpRun(runId, 'fixed');
     console.log(`run ${runId} test ${testKey} sig ${fx.sig}: fixed ${fx.issueKey}`);
   }

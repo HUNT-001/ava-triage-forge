@@ -47,6 +47,8 @@ Then, as a Jira admin, open **Apps → Manage apps → AVA Triage → Configure*
 3. press **Generate token** and copy it (it is shown once), and copy the web trigger URL,
 4. press **Load sample run** to send three real AVA reports through the pipeline.
 
+Open one of the new issues. **AVA finding** in the right-hand column shows state, hits and runs. For the full evidence, add the **AVA evidence** panel from the issue's apps button, then choose **Show for all work items** in the panel menu so it is there on every AVA bug. It shows RTL vs ISS with the differing field highlighted, the steps around the divergence, the reproduce command and the history across runs.
+
 ## Try it from a shell
 
 ```bash
@@ -54,6 +56,8 @@ export AVA_TRIAGE_URL="<web trigger url>" AVA_INGEST_TOKEN="<token>"
 scripts/send-report.sh fixtures/bug_report_reg.json run-2026-12-01   # new issue
 scripts/send-report.sh fixtures/bug_report_mem.json run-2026-12-01   # new issue
 scripts/send-report.sh fixtures/bug_report_reg.json run-2026-12-02   # comment on the first one
+scripts/send-report.sh fixtures/bug_report_reg_pass.json run-2026-12-03   # same test passes: fixed
+scripts/send-report.sh fixtures/bug_report_reg.json run-2026-12-04   # it is back: regressed, reopened
 ```
 
 On Windows: `.scriptssend-report.ps1 fixturesug_report_reg.json run-2026-12-01`.
@@ -80,7 +84,8 @@ src/consumer.js        queue consumer: Jira create / comment / reopen, fixes
 src/db.js              Forge SQL schema (migrations) and queries
 src/config.js          per-install config and ingest token in KVS
 src/resolvers.js       admin page resolvers
-src/frontend/admin.jsx admin page (UI Kit)
+src/issue.js           issue panel and issue context backend
+src/frontend/          admin page, issue panel and issue context (UI Kit)
 src/core/              pure logic: parsing, signatures, planning, ADF, backoff (no Forge imports)
 fixtures/              real AGENT_D bug reports
 scripts/               send a report from bash or PowerShell
@@ -90,7 +95,7 @@ scripts/               send a report from bash or PowerShell
 
 - [x] Ingest, dedup by signature, recurrence comments, Rovo agent with three actions, tests
 - [x] Admin page, per-install token, queue consumer, Forge SQL, fixed and regressed tracking
-- [ ] Jira issue panel (UI Kit) showing RTL vs ISS side by side with the context window
+- [x] Jira issue panel (UI Kit) showing RTL vs ISS side by side with the context window
 - [ ] Confluence page per run: verification sign-off with new, recurring and fixed bugs
 - [ ] GitHub Action in AVA that posts every `bug_report.json` after a run
 - [ ] Teamwork Graph: link each issue to the commit and PR that touched the failing unit
