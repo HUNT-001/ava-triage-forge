@@ -92,7 +92,7 @@ scripts/send-report.sh fixtures/bug_report_reg_pass.json run-2026-12-03   # same
 scripts/send-report.sh fixtures/bug_report_reg.json run-2026-12-04   # it is back: regressed, reopened
 ```
 
-On Windows: `.scriptssend-report.ps1 fixturesug_report_reg.json run-2026-12-01`.
+On Windows: `.\scripts\send-report.ps1 fixtures\bug_report_reg.json run-2026-12-01`.
 
 The web trigger answers `401` without the right `x-ava-token`, `400` for anything that is not an AVA report, `409` before a project is configured, `413` above 2 MB, and `202 {"run", "test", "findings", "jobIds", "status": "queued"}` otherwise. Issues appear within seconds. Re-sending the same report for the same run changes nothing. A report with `"passed": true` is accepted and is how fixes are detected.
 
@@ -162,6 +162,12 @@ scripts/               send a report from bash or PowerShell
 - [ ] GitHub Action in AVA that posts every `bug_report.json` after a run
 - [ ] Teamwork Graph: link each issue to the commit and PR that touched the failing unit
 - [ ] Demo video (under 5 minutes) on a live Jira site
+
+## Support
+
+Found a bug or stuck on setup? Open an issue at <https://github.com/HUNT-001/ava-triage-forge/issues> with what you did, what you expected and what happened. Issues are public, so leave out tokens and confidential report contents.
+
+What the app stores and what it can access is in [PRIVACY.md](PRIVACY.md).
 
 ## License
 
