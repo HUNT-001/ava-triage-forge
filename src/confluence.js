@@ -4,6 +4,7 @@ import api, { route } from '@forge/api';
 import { pageBody, pageTitle } from './core/signoff.js';
 import * as db from './db.js';
 import * as jira from './jira.js';
+import { signoffData } from './signoff-data.js';
 
 async function call(path, init = {}) {
   const res = await api.asApp().requestConfluence(path, {
@@ -35,17 +36,12 @@ async function existingPage(pageId, spaceId, title) {
 
 export async function publishSignoff(runId, config) {
   if (!config.spaceId) return null;
-  const run = await db.getRun(runId);
-  if (!run) return null;
-  const [groups, all, tests, siteUrl] = await Promise.all([
-    db.runFindings(runId), db.allFindings(1000), db.allTests(), jira.siteUrl(),
-  ]);
-  const shape = (rows) => rows.map((r) => all.find((f) => f.sig === r.sig)).filter(Boolean);
+  const [data, siteUrl] = await Promise.all([signoffData(runId), jira.siteUrl()]);
+  if (!data) return null;
+  const { run, groups, open, tests } = data;
   const title = pageTitle(runId);
   const value = pageBody({
-    runId, receivedAt: run.received_at, testCount: run.reports, siteUrl, tests,
-    groups: Object.fromEntries(Object.entries(groups).map(([k, rows]) => [k, shape(rows)])),
-    open: all.filter((f) => f.state !== 'fixed'),
+    runId, receivedAt: run.received_at, testCount: run.reports, siteUrl, tests, groups, open,
     updatedAt: new Date().toISOString(),
   });
   const body = { representation: 'storage', value };

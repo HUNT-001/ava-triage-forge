@@ -32,8 +32,8 @@ modules:
 
   jira:issueContext:
     - key: ava-finding-context
-      title: AVA finding
-      label: AVA finding
+      title: AVA
+      label: finding
       resource: context-ui
       render: native
       resolver:
@@ -44,6 +44,17 @@ modules:
         entityPropertyExists:
           entity: issue
           propertyKey: ava
+
+  # Confluence: live sign-off status of a run (the latest unless configured).
+  macro:
+    - key: ava-signoff
+      title: AVA sign-off
+      description: Live verification sign-off status of an AVA run.
+      resource: macro-ui
+      render: native
+      resolver:
+        function: macro-resolver-fn
+      config: true
 
   jira:entityProperty:
     - key: ava-issue-property
@@ -156,6 +167,8 @@ modules:
       handler: index.migrate
     - key: admin-resolver-fn
       handler: index.adminResolver
+    - key: macro-resolver-fn
+      handler: index.macroResolver
     - key: issue-resolver-fn
       handler: index.issueResolver
     - key: context-status-fn
@@ -184,6 +197,8 @@ resources:
     path: src/frontend/admin.jsx
   - key: connect-frame
     path: static/connect
+  - key: macro-ui
+    path: src/frontend/macro.jsx
   - key: panel-ui
     path: src/frontend/panel.jsx
   - key: context-ui

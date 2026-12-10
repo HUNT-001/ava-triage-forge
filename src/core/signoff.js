@@ -18,6 +18,26 @@ export function verdict(runId, openFindings, tests) {
   return { signedOff: reasons.length === 0, reasons, missing, failed };
 }
 
+// The state of one run as the macro and the agent report it. Only the latest
+// run has a live verdict: each test remembers just the last run it was in.
+export function runStatus({ run, latestRunId, groups, open, tests }) {
+  const runId = run.run_id;
+  const current = runId === latestRunId;
+  const v = current ? verdict(runId, open, tests) : null;
+  return {
+    runId,
+    latestRunId,
+    current,
+    signedOff: v ? v.signedOff : null,
+    reasons: v ? v.reasons : [],
+    receivedAt: run.received_at,
+    testCount: Number(run.reports),
+    counts: Object.fromEntries(Object.entries(groups).map(([k, list]) => [k, list.length])),
+    open: open.map(({ sig, issueKey, type, field, mnemonic, state }) => ({ sig, issueKey, type, field, mnemonic, state })),
+    pageId: run.confluence_page_id ?? null,
+  };
+}
+
 const esc = (v) => String(v ?? '-').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const status = (colour, title) => '<ac:structured-macro ac:name="status">'

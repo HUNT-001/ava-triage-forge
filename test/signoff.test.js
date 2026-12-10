@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pageBody, pageTitle, verdict } from '../src/core/signoff.js';
+import { pageBody, pageTitle, runStatus, verdict } from '../src/core/signoff.js';
 
 const ran = (testKey, lastPassed = true) => ({ testKey, lastRunId: 'r2', lastPassed, reprocmd: '--seed 7' });
 const bug = { issueKey: 'AVA-1', type: 'REGMISMATCH', mnemonic: 'mul', field: 'rd_val', state: 'regressed' };
@@ -35,4 +35,18 @@ test('text from a report cannot break out of the markup', () => {
 
 test('one page per run', () => {
   assert.equal(pageTitle('run-1'), 'AVA sign-off: run-1');
+});
+
+test('only the latest run has a live verdict', () => {
+  const data = {
+    run: { run_id: 'r2', received_at: 'x', reports: 1, confluence_page_id: '9' },
+    latestRunId: 'r2', groups: { ...none, regressed: [bug] }, open: [bug], tests: [ran('a')],
+  };
+  const live = runStatus(data);
+  assert.equal(live.signedOff, false);
+  assert.deepEqual(live.counts, { new: 0, regressed: 1, recurring: 0, fixed: 0 });
+  assert.equal(live.pageId, '9');
+  const old = runStatus({ ...data, latestRunId: 'r3' });
+  assert.equal(old.current, false);
+  assert.equal(old.signedOff, null);
 });

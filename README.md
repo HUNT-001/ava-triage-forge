@@ -38,9 +38,24 @@ You need Node 24, the Forge CLI 16 (`npm i -g @forge/cli`) and an Atlassian site
 npm install
 forge login
 npm run deploy -- -e development   # builds the copy-button frame, then forge deploy
-forge install -e development --product jira --site <your-site>.atlassian.net
-forge install -e development --product confluence --site <your-site>.atlassian.net   # optional: sign-off pages
 ```
+
+### Install twice: Jira, then Confluence
+
+It is one app with two installs that share the same data. Jira is required; Confluence adds the sign-off pages and the macro.
+
+```bash
+# 1. Jira (required, must come first)
+forge install -e development --product jira --site <your-site>.atlassian.net
+# 2. Confluence (optional)
+forge install -e development --product confluence --site <your-site>.atlassian.net
+```
+
+`forge install list` should show one installation id connected to both. After a change that adds permissions, run `forge install --upgrade` for each. To remove the app, uninstall it from Confluence before Jira.
+
+Without the second install everything in Jira works, and the admin page says Confluence is not connected.
+
+### Configure
 
 Then, as a Jira admin, open **Apps → Manage apps → AVA Triage → Configure** and:
 
@@ -60,6 +75,10 @@ Jira does not add an app's issue panel by itself, so do this once:
 It now appears on every AVA bug, and only on those: RTL vs ISS with the differing field highlighted, the steps around the divergence, the reproduce command and the history across runs. **AVA finding** in the right-hand column (state, hits, runs) needs no setup.
 
 To start a demo over, use **Reset demo data** on the admin page.
+
+### Confluence sign-off
+
+With a space picked on the admin page, every run gets a page "AVA sign-off: <run id>" that is signed off only when no bug is open and every known test ran and passed. To show the live status on any page, type `/AVA sign-off` in the editor. The macro follows the latest run; set a run id in its settings to pin one.
 
 ## Try it from a shell
 
@@ -98,6 +117,8 @@ src/config.js          per-install config and ingest token in KVS
 src/resolvers.js       admin page resolvers
 src/issue.js           issue panel and issue context backend
 src/confluence.js      writes the sign-off page for each run
+src/signoff-data.js    what the page, the macro and the agent read for a run
+src/macro.js           "AVA sign-off" macro backend
 src/frontend/          admin page, issue panel and issue context (UI Kit)
 src/connect/           "Connect AVA" frame with copy buttons (Custom UI, built to static/)
 src/core/              pure logic: parsing, signatures, planning, ADF, backoff (no Forge imports)
@@ -111,7 +132,7 @@ scripts/               send a report from bash or PowerShell
 - [x] Admin page, per-install token, queue consumer, Forge SQL, fixed and regressed tracking
 - [x] Jira issue panel (UI Kit) showing RTL vs ISS side by side with the context window
 - [x] Confluence page per run: verification sign-off with new, recurring and fixed bugs
-- [ ] Confluence macro showing a run's live sign-off status
+- [x] Confluence macro showing a run's live sign-off status
 - [ ] GitHub Action in AVA that posts every `bug_report.json` after a run
 - [ ] Teamwork Graph: link each issue to the commit and PR that touched the failing unit
 - [ ] Demo video (under 5 minutes) on a live Jira site
