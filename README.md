@@ -77,7 +77,9 @@ With a space picked on the admin page, every run gets a page "AVA sign-off: <run
 1. Add the repository variables `AVA_TRIAGE_URL` (the web trigger URL from the admin page) and `AVA_INGEST_TOKEN` (mark it **Secured**).
 2. Copy the step into your `bitbucket-pipelines.yml` and replace `./run-ava.sh` with your AVA run. The build image needs `bash`, `curl` and `jq`.
 3. The step fails if a post fails. The run id is `bb-<build number>`.
-4. Optional: add a secured `BITBUCKET_STATUS_TOKEN` and the step also posts a separate commit status with the key `ava-triage` through the Bitbucket build status API. It is its own entry next to the pipeline's result and never replaces it; if it cannot be posted, the step only prints a warning.
+4. Optional: add a secured `AVA_BB_TOKEN` (a repository access token). The step then polls `GET <AVA_TRIAGE_URL>?run=<run id>` with the ingest token until the run's `state` is `processed` (every 5 s, at most 2 minutes, then it fails with a clear message). It posts a commit status named "AVA triage" (key `ava-triage`, never the pipeline's own key): `SUCCESSFUL` only when both `new` and `regressed` are 0, otherwise `FAILED`, with the counts in the description. In a pull request pipeline it also keeps one comment with the counts and the Jira keys, updating it on re-runs. The token is only sent in an `Authorization` header and is never printed. Without it nothing is posted and the counts are only logged. The older `BITBUCKET_STATUS_TOKEN` still posts a "sent" status under the same key, which the final one replaces.
+5. Token scopes (repository access token, Repository settings > Security > Access tokens): **Repositories: Write** (`repository:write`) for the commit status, and **Pull requests: Write** (`pullrequest:write`) for the comment, which also covers reading comments to find the one to update. I could not load the Bitbucket REST reference pages, so these scope names are from my knowledge of the API and still need checking against the current docs.
+6. The feedback runs in the same step, right after the post and before the AVA result is applied, so it also runs when the AVA verification failed. I did not use a `pipeline-completed` trigger because I could not confirm its syntax. The run id is derived as `bb-<build number>`, the same value the 202 reply echoes; the script does not parse it from the reply. The comment needs the `pull-requests` pipeline in the example, because `BITBUCKET_PR_ID` only exists there.
 
 I have not run this on a real pipeline yet, so treat the first run as the test.
 
@@ -89,7 +91,18 @@ I have not run this on a real pipeline yet, so treat the first run as the test.
 
 Optional and backward compatible: a report without it is handled as before. A report with one that is not valid is refused with a `400`, so a typo never becomes stored data.
 
-_Field list: to be added once the `ci` format is final._
+| Field | Rule |
+|---|---|
+| `provider` | `bitbucket` or `github`, up to 16 characters |
+| `workspace` | up to 100 characters of letters, digits, `_`, `.`, `-` |
+| `repo_full_name` | `owner/repo`, up to 200 characters |
+| `commit` | hex hash, 7 to 64 characters |
+| `branch` | up to 250 characters of letters, digits, spaces and `_ . - / + @ # : ( ) [ ]`; no `.` or `..` path part |
+| `pr_id` | digits only, up to 12 |
+| `pipeline_uuid` | up to 64 characters of letters, digits, `_`, `-`, `{`, `}` (GitHub puts its run id here) |
+| `build_number` | digits only, up to 12 |
+
+All fields are optional and empty values are dropped. Numbers are accepted for `pr_id` and `build_number` and stored as text.
 
 Unknown keys are dropped and the whole object is limited to 2 KB. It is shown in the Jira description and comments, in the issue panel and the **AVA finding** sidebar, and in the run's Confluence page. Links are built only from documented URL patterns (Bitbucket: commit, branch and pull request; GitHub: commit, run, pull request and branch) and only when the fields they need are present. I found no documented URL for a Bitbucket pipeline result page, so the build number is shown without a link.
 

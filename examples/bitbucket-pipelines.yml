@@ -8,15 +8,20 @@
 #                         That status is its own entry next to the pipeline's result and never
 #                         replaces it. A failure to post it only prints a warning.
 #
+#   AVA_BB_TOKEN          (optional, Secured) a repository access token. With it the step waits for the
+#                         run to be processed, posts the final "AVA triage" commit status (same key as
+#                         above, so it replaces the "sent" one) and keeps one comment on the pull request.
+#                         Scopes: see the README. It is only sent in an Authorization header, never printed.
+#
 # The build image needs bash, curl (7.76 or newer) and jq; the script checks for them.
 # The step fails when a post fails. The ci object is built from the documented BITBUCKET_* variables;
 # a variable that is empty (for example BITBUCKET_PR_ID outside a pull request) is left out.
 # Nothing here has been run on a real pipeline yet. Check the first run before relying on it.
 image: atlassian/default-image:4
 
-pipelines:
-  default:
-    - step:
+definitions:
+  steps:
+    - step: &ava
         name: AVA verification and triage
         script:
           # 1. Your AVA run, writing bug_report*.json. Replace the command. Its result is kept
@@ -54,5 +59,54 @@ pipelines:
             done < "$LIST"
             status SUCCESSFUL "Sent $sent AVA report(s) to Jira as $RUN_ID"
             AVA_POST
-          # 3. Fail the pipeline if the AVA run itself failed.
+          # 3. Wait for the run to be processed, then post the result. This runs even when step 1 failed,
+          #    because that result is only applied in step 4. It needs AVA_BB_TOKEN to post anything.
+          - |
+            bash <<'AVA_FEEDBACK'
+            set -euo pipefail
+            RUN_ID="bb-${BITBUCKET_BUILD_NUMBER:?this is not a Bitbucket Pipelines build}"
+            REPO="${BITBUCKET_REPO_FULL_NAME:-}"
+            API="https://api.bitbucket.org/2.0/repositories/$REPO"
+            bb() { curl -sS --fail-with-body -H "Authorization: Bearer $AVA_BB_TOKEN" -H "Content-Type: application/json" "$@"; }
+            RESP=$(mktemp)
+            ready=""
+            for _ in $(seq 1 24); do
+              code=$(curl -sS -o "$RESP" -w '%{http_code}' "$AVA_TRIAGE_URL?run=$RUN_ID" -H "x-ava-token: $AVA_INGEST_TOKEN" || true)
+              if [ "$code" = 200 ] && [ "$(jq -r '.state' "$RESP")" = processed ]; then ready=1; break; fi
+              sleep 5
+            done
+            if [ -z "$ready" ]; then
+              echo "AVA triage: run $RUN_ID was not processed within 2 minutes (last HTTP status: ${code:-none})" >&2
+              [ -z "${AVA_BB_TOKEN:-}" ] || bb -X POST "$API/commit/$BITBUCKET_COMMIT/statuses/build" -d "$(jq -cn --arg url "https://bitbucket.org/$REPO/commits/$BITBUCKET_COMMIT" '{key: "ava-triage", name: "AVA triage", state: "FAILED", description: "AVA triage did not finish within 2 minutes", url: $url}')" >/dev/null || true
+              exit 1
+            fi
+            NEW=$(jq -r '.new' "$RESP"); REG=$(jq -r '.regressed' "$RESP"); KNOWN=$(jq -r '.known' "$RESP"); FIXED=$(jq -r '.fixed' "$RESP")
+            KEYS=$(jq -r '.issues | join(", ")' "$RESP")
+            SUMMARY="new $NEW, regressed $REG, known $KNOWN, fixed $FIXED"
+            echo "AVA triage $RUN_ID: $SUMMARY ${KEYS:+($KEYS)}"
+            if [ -z "${AVA_BB_TOKEN:-}" ]; then echo "AVA_BB_TOKEN is not set: no commit status or pull request comment posted"; exit 0; fi
+            [ -n "$REPO" ] && [ -n "${BITBUCKET_COMMIT:-}" ] || { echo "no repository or commit to post to" >&2; exit 1; }
+            if [ "$NEW" = 0 ] && [ "$REG" = 0 ]; then STATE=SUCCESSFUL; else STATE=FAILED; fi
+            bb -X POST "$API/commit/$BITBUCKET_COMMIT/statuses/build" -d "$(jq -cn --arg state "$STATE" --arg description "$SUMMARY" --arg url "https://bitbucket.org/$REPO/commits/$BITBUCKET_COMMIT" '{key: "ava-triage", name: "AVA triage", state: $state, description: $description, url: $url}')" >/dev/null
+            if [ -n "${BITBUCKET_PR_ID:-}" ]; then
+              COMMENT=$(jq -cn --arg raw "**AVA triage results** (run $RUN_ID, commit ${BITBUCKET_COMMIT:0:8})"$'
+
+'"$SUMMARY"$'
+
+'"Issues: ${KEYS:-none}" '{content: {raw: $raw}}')
+              COMMENTS="$API/pullrequests/$BITBUCKET_PR_ID/comments"
+              # One comment, updated on re-runs. Only the first 100 comments are searched.
+              ID=$(bb "$COMMENTS?pagelen=100" | jq -r '[.values[] | select(.deleted == false and (.content.raw | startswith("**AVA triage results**")))] | first | .id // empty')
+              if [ -n "$ID" ]; then bb -X PUT "$COMMENTS/$ID" -d "$COMMENT" >/dev/null; else bb -X POST "$COMMENTS" -d "$COMMENT" >/dev/null; fi
+            fi
+            AVA_FEEDBACK
+          # 4. Fail the pipeline if the AVA run itself failed.
           - test "$(cat .ava-exit)" = 0
+
+pipelines:
+  default:
+    - step: *ava
+  # BITBUCKET_PR_ID only exists in pull request pipelines, so the comment needs this one.
+  pull-requests:
+    '**':
+      - step: *ava
