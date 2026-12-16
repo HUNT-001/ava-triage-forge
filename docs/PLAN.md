@@ -5,7 +5,19 @@ Bonus entries: Best Agents (primary), Best app with Atlassian MCP. I dropped Bes
 Judging, equal weight: technical implementation (non-trivial, no single hardcoded path), design (complete product, not a PoC), impact, innovation, presentation.
 Theme: put the right context in front of the team at the right moment. Pitch line: the moment an engineer opens a verification bug, the RTL-vs-ISS evidence is already there.
 
-## State on 11 Dec
+## State on 16 Dec
+**Bitbucket Pipelines is now the primary CI demo; GitHub Actions stays as a second example.** Written, tested against in-memory fakes, not deployed and not run on a real pipeline:
+- Optional `ci` object on the report (provider, workspace, repo_full_name, commit, branch, pr_id, pipeline_uuid, build_number), validated and limited to 2 KB in `parseReport` (`src/core/ci.js`). It rides on every queue event and is stored in the `ava` issue property (latest build), on each occurrence and on the run. It shows in the Jira description and comments, the issue panel, the AVA finding sidebar and the Confluence page (Build table with run id and commit).
+- Jira enrichment: first seen, last seen, occurrence count and regression history in the panel and the sidebar; comments carry "N occurrences since run X" and earlier regressions.
+- Confluence is written once per run's reports instead of once per event: `run_tests.expected_events` against `run_events` says when every event is done, and `runs.page_dirty` keeps a pure duplicate from rewriting the page. Migrations v007 to v011 (ALTER TABLE on runs, run_tests, occurrences).
+- The consumer and the ingest path take their collaborators as arguments, so `test/support/world.js` runs them against fakes: unauthorized, bad schema, oversize, partial and failed runs, duplicate and concurrent posts, a crash after issue creation, one page write per run, new → recurring → fixed → regressed.
+- `examples/bitbucket-pipelines.yml` (the same script is the admin page's Bitbucket snippet; a test keeps them equal) and `examples/ava-github-action.yml`. The GitHub file did not exist before; I created it from the admin snippet.
+- Removed the Custom UI frame (`connect-frame`, `scripts/build-frame.js`, `src/connect/`, esbuild). The admin page now shows the URL, the token buttons and the snippets in UI Kit code blocks (no copy button: UI Kit cannot write to the clipboard).
+- README setup now leads with the install link path, the build-from-source steps are folded below it, and the unchecked roadmap items are gone.
+
+Not verified: the ALTER TABLE migrations on a real Forge SQL database; the page-once logic against real queue redelivery; the Bitbucket script on a real pipeline (jq is not installed on my machine, so I only checked `bash -n` and the YAML); the Bitbucket build status call; the install link (I do not have it, the README has a placeholder).
+
+## Earlier state, 11 Dec
 **Production (2.1.0) is installed on one-atlas-czht**, Jira and Confluence, not configured yet. The development copy was removed from that site; development stays on tanushpavan3. Setup now has a `jira:globalPage` under Apps (admins only, and every resolver checks admin rights). That site shows Ask Rovo.
 
 **M1 is done and verified** on tanushpavan3.atlassian.net: the admin page saves project AVA, the sample run and a posted run recurred the existing issues.
@@ -139,6 +151,10 @@ Still open (later milestones): app.compatibility rules for an existing app · Co
 - A `jira:adminPage` with `useAsConfig` or `useAsGetStarted` is not shown in the admin sidebar ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-admin-page/)). Both sites behave that way.
 
 ### Open questions
+- Bitbucket URLs: the REST docs show `bitbucket.org/<workspace>/<repo>/commits/<hash>`, `.../branch/<name>` and `.../pull-requests/<id>`. I found no documented URL for a pipeline result page, so the build number is not linked. Is there one I can cite?
+- Bitbucket build status ([docs](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commit-statuses/)): `POST /2.0/repositories/{workspace}/{repo_slug}/commit/{commit}/statuses/build` with key, state, name, description, url; the docs list the oauth2 scope `repository`. Which token type and scope is the least a repository variable needs? Untested.
+- Does the default Bitbucket image have `jq`? The script checks for it and stops with a message.
+- Does `migrationRunner` accept `ALTER TABLE ... ADD COLUMN` (v007, v008, v009, v011)? Docs say DDL, not tried here.
 - Is Rovo available on the judging sites? one-atlas-czht has it (the AVA agent is not tried there yet); tanushpavan3 does not.
 - Do the actions' `asUser` checks work when an MCP client or an automation rule calls them?
 - Does a user other than me get an access prompt on first view of the panel (the `asUser` check)? I got none as the installing admin.

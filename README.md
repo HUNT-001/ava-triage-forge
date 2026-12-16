@@ -4,8 +4,8 @@
 
 [AVA](https://github.com/HUNT-001/ai-chip-design-platform) checks a processor's RTL against the Spike reference simulator instruction by instruction. Every nightly run produces `bug_report.json` files. Without this app, someone reads them by hand, decides which are new, files issues and pastes register values into each one. With it:
 
-1. AVA posts each report to a Forge web trigger.
-2. Each distinct bug becomes **one** Jira issue, with an evidence table (run, step, PC, instruction, RTL value, ISS value) and the exact command to reproduce it.
+1. Your CI (Bitbucket Pipelines first, GitHub Actions as a second example) posts each report to a Forge web trigger, optionally with a `ci` object that says which commit and pipeline produced it.
+2. Each distinct bug becomes **one** Jira issue, with an evidence table (run, step, PC, instruction, RTL value, ISS value), the build it was found in, and the exact command to reproduce it.
 3. The same bug in a later run is added to the existing issue as a comment instead of opening a duplicate. Bugs are matched by *signature*: mismatch type + field + instruction.
 4. The **AVA Triage** Rovo agent answers "what is wrong here and how do I reproduce it?", "which other bugs share a root cause?", "can we sign off?" and "what regressed?" from stored evidence, never from guesses. The same tools are available over MCP.
 
@@ -14,11 +14,11 @@ Codegeist 2026 · Apps for Specialized Industries (semiconductor verification) �
 ## Architecture
 
 ```
-AVA run ──POST bug_report.json──▶ webtrigger ava-ingest   token check, parse, record run, 202
+CI job ──POST bug_report.json (+ ci)──▶ webtrigger ava-ingest   token check, parse, record run, 202
   (x-ava-token, ?run=<id>)            └─ queue ava-findings ─▶ consumer (900 s, one event at a time)
                                               ├─ Forge SQL   runs, tests, findings, occurrences
                                               └─ Jira REST   create / comment / reopen, issue property "ava"
-Confluence: one sign-off page per run (verdict, new / regressed / recurring / fixed bugs with Jira links)
+Confluence: one sign-off page per run, written after the last queued event of the run's reports (verdict, build, new / regressed / recurring / fixed bugs with Jira links)
 Jira admin page: project, Confluence space, token, web trigger URL, "Load sample run", recent runs
 Rovo agent "AVA Triage" + skill "ava-triage-playbook" ──actions──▶ get-ava-bug · find-similar-ava-bugs
 MCP server "AVA Triage" (same actions as tools)                     ava-run-summary · ava-signoff-status · ava-regressions
@@ -33,26 +33,13 @@ Each report is one *test* (its `reprocmd` plus RTL log name). Each distinct bug 
 
 ## Setup
 
-You need Node 24, the Forge CLI 16 (`npm i -g @forge/cli`) and an Atlassian site with Jira.
+### Install from the install link
 
-```bash
-npm install
-forge login
-npm run deploy -- -e development   # builds the copy-button frame, then forge deploy
-```
+You need an Atlassian site where you are a Jira admin. It is one app with two installs that share the same data: Jira (required, first) and Confluence (optional, adds the sign-off pages and the macro).
 
-### Install twice: Jira, then Confluence
-
-It is one app with two installs that share the same data. Jira is required; Confluence adds the sign-off pages and the macro.
-
-```bash
-# 1. Jira (required, must come first)
-forge install -e development --product jira --site <your-site>.atlassian.net
-# 2. Confluence (optional)
-forge install -e development --product confluence --site <your-site>.atlassian.net
-```
-
-`forge install list` should show one installation id connected to both. After a change that adds permissions, run `forge install --upgrade` for each. To remove the app, uninstall it from Confluence before Jira.
+1. Open the install link: `<install link>`.
+2. Pick your site and install the app on **Jira**.
+3. Open the same link again and install it on **Confluence** if you want sign-off pages.
 
 Without the second install everything in Jira works, and the admin page says Confluence is not connected.
 
@@ -62,7 +49,7 @@ Then, as a Jira admin, open **Apps → AVA Triage** in Jira's navigation (the sa
 
 1. pick the Jira project (the app uses its Bug type, or Task),
 2. optionally pick a Confluence space for sign-off pages,
-3. press **Generate token** and copy it (it is shown once), then copy the ready-made curl, PowerShell or GitHub Actions snippet,
+3. press **Generate token** and copy it (it is shown once), then copy the ready-made curl, PowerShell, Bitbucket Pipelines or GitHub Actions snippet,
 4. press **Load sample run** to send three real AVA reports through the pipeline.
 
 ### Show the evidence panel (once per site)
@@ -73,13 +60,38 @@ Jira does not add an app's issue panel by itself, so do this once:
 2. Add the **AVA evidence** panel from the issue's apps button (next to the summary).
 3. In the panel's **•••** menu choose **Show for all work items** (Jira admins only).
 
-It now appears on every AVA bug, and only on those: RTL vs ISS with the differing field highlighted, the steps around the divergence, the reproduce command and the history across runs. **AVA finding** in the right-hand column (state, hits, runs) needs no setup.
+It now appears on every AVA bug, and only on those: first seen, last seen, occurrence count and regression history, the build it was last seen in, RTL vs ISS with the differing field highlighted, the steps around the divergence, the reproduce command and the history across runs. **AVA finding** in the right-hand column (state, occurrences, first and last seen, regressions, build) needs no setup.
 
 To start a demo over, use **Reset demo data** on the admin page.
 
 ### Confluence sign-off
 
-With a space picked on the admin page, every run gets a page "AVA sign-off: <run id>" that is signed off only when no bug is open and every known test ran and passed. To show the live status on any page, type `/AVA sign-off` in the editor. The macro follows the latest run; set a run id in its settings to pin one.
+With a space picked on the admin page, every run gets a page "AVA sign-off: <run id>" with the build (run id, commit, branch, pipeline) and the new, recurring, regressed and fixed bugs. It is signed off only when no bug is open and every known test ran and passed. The page is written once, after the last queued event of the run's reports, and again only when something changed. To show the live status on any page, type `/AVA sign-off` in the editor. The macro follows the latest run; set a run id in its settings to pin one.
+
+## Send reports from CI
+
+### Bitbucket Pipelines (primary)
+
+[`examples/bitbucket-pipelines.yml`](examples/bitbucket-pipelines.yml) posts every `bug_report*.json` the AVA step wrote, with a `ci` object built from the documented `BITBUCKET_*` variables.
+
+1. Add the repository variables `AVA_TRIAGE_URL` (the web trigger URL from the admin page) and `AVA_INGEST_TOKEN` (mark it **Secured**).
+2. Copy the step into your `bitbucket-pipelines.yml` and replace `./run-ava.sh` with your AVA run. The build image needs `bash`, `curl` and `jq`.
+3. The step fails if a post fails. The run id is `bb-<build number>`.
+4. Optional: add a secured `BITBUCKET_STATUS_TOKEN` and the step also posts a separate commit status with the key `ava-triage` through the Bitbucket build status API. It is its own entry next to the pipeline's result and never replaces it; if it cannot be posted, the step only prints a warning.
+
+I have not run this on a real pipeline yet, so treat the first run as the test.
+
+### GitHub Actions (secondary)
+
+[`examples/ava-github-action.yml`](examples/ava-github-action.yml) does the same with the `GITHUB_*` variables, the secret `AVA_INGEST_TOKEN` and the variable `AVA_TRIAGE_URL`.
+
+### The `ci` object
+
+Optional and backward compatible: a report without it is handled as before. A report with one that is not valid is refused with a `400`, so a typo never becomes stored data.
+
+_Field list: to be added once the `ci` format is final._
+
+Unknown keys are dropped and the whole object is limited to 2 KB. It is shown in the Jira description and comments, in the issue panel and the **AVA finding** sidebar, and in the run's Confluence page. Links are built only from documented URL patterns (Bitbucket: commit, branch and pull request; GitHub: commit, run, pull request and branch) and only when the fields they need are present. I found no documented URL for a Bitbucket pipeline result page, so the build number is shown without a link.
 
 ## Try it from a shell
 
@@ -94,7 +106,7 @@ scripts/send-report.sh fixtures/bug_report_reg.json run-2026-12-04   # it is bac
 
 On Windows: `.\scripts\send-report.ps1 fixtures\bug_report_reg.json run-2026-12-01`.
 
-The web trigger answers `401` without the right `x-ava-token`, `400` for anything that is not an AVA report, `409` before a project is configured, `413` above 2 MB, and `202 {"run", "test", "findings", "jobIds", "status": "queued"}` otherwise. Issues appear within seconds. Re-sending the same report for the same run changes nothing. A report with `"passed": true` is accepted and is how fixes are detected.
+The web trigger answers `401` without the right `x-ava-token`, `400` for anything that is not an AVA report, `409` before a project is configured, `413` above 2 MB, and `202 {"run", "test", "findings", "jobIds", "status": "queued"}` otherwise. Issues appear within seconds. Re-sending the same report for the same run changes nothing: no second issue, no second occurrence, no new page write. A report with `"passed": true` is accepted and is how fixes are detected.
 
 Then open Rovo chat in Jira, pick **AVA Triage** and ask *"Explain AVA-1"*.
 
@@ -127,7 +139,7 @@ All are read-only, and each checks that the person asking can see the issue or t
 npm test
 ```
 
-They cover the decoder, signature parity with the Python graph, input rejection (and passing reports), queue event building within the async event size limits, finding planning (new / duplicate / occurrence / recurring / regressed), fix planning, a four-run lifecycle, the 429 backoff, the ADF bodies and the agent's evidence text.
+They cover the decoder, signature parity with the Python graph, input rejection, queue event building within the async event size limits, finding planning, fix planning, the 429 backoff, the ADF bodies and the agent's evidence text. They also run the real ingest path and queue consumer against an in-memory Jira, database and Confluence: unauthorized, bad schema, oversize, partial and failed runs, duplicate and concurrent posts (no duplicate issues or occurrences), a crash between creating an issue and saving it, one page write per run, and the full lifecycle new → recurring → fixed → regressed with its provenance. The SQL itself and the Confluence and Jira calls are only exercised on a deployed site.
 
 ## Layout
 
@@ -145,13 +157,13 @@ src/confluence.js      writes the sign-off page for each run
 src/signoff-data.js    what the page, the macro and the agent read for a run
 src/macro.js           "AVA sign-off" macro backend
 src/frontend/          admin page, issue panel and issue context (UI Kit)
-src/connect/           "Connect AVA" frame with copy buttons (Custom UI, built to static/)
-src/core/              pure logic: parsing, signatures, planning, ADF, backoff (no Forge imports)
+src/core/              pure logic: parsing, ci validation and links, signatures, planning, ADF, backoff (no Forge imports)
 fixtures/              real AGENT_D bug reports
 scripts/               send a report from bash or PowerShell
+examples/              bitbucket-pipelines.yml (primary) and ava-github-action.yml
 ```
 
-## Roadmap to the Dec 22 submission
+## What is built
 
 - [x] Ingest, dedup by signature, recurrence comments, Rovo agent with three actions, tests
 - [x] Admin page, per-install token, queue consumer, Forge SQL, fixed and regressed tracking
@@ -159,9 +171,6 @@ scripts/               send a report from bash or PowerShell
 - [x] Confluence page per run: verification sign-off with new, recurring and fixed bugs
 - [x] Confluence macro showing a run's live sign-off status
 - [x] Rovo skill, sign-off and regression tools, MCP server
-- [ ] GitHub Action in AVA that posts every `bug_report.json` after a run
-- [ ] Teamwork Graph: link each issue to the commit and PR that touched the failing unit
-- [ ] Demo video (under 5 minutes) on a live Jira site
 
 ## Support
 

@@ -8,7 +8,8 @@
   "scripts": {
     "test": "node --test",
     "lint": "forge lint",
-    "deploy": "forge deploy"
+    "build": "node -e \"console.log('nothing to build: every UI is UI Kit')\"",
+    "deploy": "npm run build && forge deploy"
   },
   "dependencies": {
     "@forge/api": "^8.5.1",
