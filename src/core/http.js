@@ -1,6 +1,6 @@
 // The ingest web trigger's request handling, with its collaborators passed in
 // so the status codes can be tested without Forge. Pure.
-import { TriageError } from './triage.js';
+import { RUN_ID_RE, TriageError } from './triage.js';
 
 const reply = (statusCode, obj) => ({
   statusCode,
@@ -17,11 +17,23 @@ const first = (bag, name) => {
 
 // POST <webtrigger-url>?run=<runId>   header x-ava-token, body = bug_report.json
 // Validates and enqueues, then answers 202; the consumer does the Jira work.
-export async function handleIngest(request, { checkToken, ingestReport, log = console }) {
+// GET  <webtrigger-url>?run=<runId>   header x-ava-token
+// Read-only: the stored status of that one run, 404 if there is none.
+export async function handleIngest(request, { checkToken, ingestReport, runStatus, log = console }) {
   try {
-    if (request.method && request.method !== 'POST') return reply(405, { error: 'POST a bug_report.json' });
+    const method = request.method || 'POST';
+    if (method !== 'POST' && method !== 'GET') {
+      return reply(405, { error: 'POST a bug_report.json, or GET ?run=<run id> for its status' });
+    }
+    // The same check for both: nothing about a run is said before it passes.
     if (!(await checkToken(first(request.headers, 'x-ava-token')))) {
       return reply(401, { error: 'missing or wrong x-ava-token' });
+    }
+    if (method === 'GET') {
+      const wanted = first(request.queryParameters, 'run');
+      if (!wanted || !RUN_ID_RE.test(wanted)) return reply(400, { error: 'GET needs ?run=<run id>' });
+      const status = await runStatus(wanted);
+      return status ? reply(200, status) : reply(404, { error: 'unknown run' });
     }
     const runId = first(request.queryParameters, 'run') || undefined;
     const out = await ingestReport(request.body, runId);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { handleIngest } from '../src/core/http.js';
 import { MAX_REPORT_BYTES } from '../src/core/triage.js';
 import { processEvent } from '../src/consumer.js';
-import { ingestReport } from '../src/pipeline.js';
+import { ingestReport, runStatus } from '../src/pipeline.js';
 import { comments, fixture, makeWorld, reverse, text } from './support/world.js';
 
 const SIG = 'd31618c58a41';
@@ -23,6 +23,7 @@ const request = (w, { body, headers = { 'x-ava-token': [token] }, query = { run:
     {
       checkToken: async (got) => got === token,
       ingestReport: (b, run) => ingestReport(b, run, w.ingestDeps),
+      runStatus: (run) => runStatus(run, w.ingestDeps),
       log: { error() {} },
     },
   );
@@ -69,7 +70,8 @@ test('oversize: a body above the limit is a 413 and nothing is stored', async ()
 test('other refusals: wrong method, bad run id, no project configured', async () => {
   const w = world();
   const body = JSON.stringify(fixture('reg'));
-  assert.equal((await request(w, { body, method: 'GET' })).statusCode, 405);
+  assert.equal((await request(w, { body, method: 'PUT' })).statusCode, 405);
+  assert.equal((await request(w, { body, method: 'DELETE' })).statusCode, 405);
   assert.equal((await request(w, { body, query: { run: ['bad run!'] } })).statusCode, 400);
   const unconfigured = world({ config: {} });
   assert.equal((await request(unconfigured, { body })).statusCode, 409);
@@ -85,6 +87,100 @@ test('a good report is a 202 with the run and test', async () => {
   assert.equal(out.run, 'run-1');
   assert.equal(out.findings, 1);
   assert.equal(out.ci, true);
+});
+
+// ---- the read-only run status ------------------------------------------------
+const status = (w, run, headers) => request(w, { method: 'GET', query: run === undefined ? {} : { run: [run] }, ...(headers ? { headers } : {}) });
+
+test('status unauthorized: no token or a wrong one is a 401 that says nothing about the run', async () => {
+  const w = world();
+  await w.post(fixture('reg'), 'run-1');
+  for (const headers of [{}, { 'x-ava-token': ['nope'] }, { 'x-ava-token': [''] }]) {
+    const res = await status(w, 'run-1', headers);
+    assert.equal(res.statusCode, 401);
+    assert.deepEqual(JSON.parse(res.body), { error: 'missing or wrong x-ava-token' });
+  }
+  // The same answer for a run that does not exist: a bad token learns nothing.
+  assert.equal((await status(w, 'no-such-run', {})).body, (await status(w, 'run-1', {})).body);
+  // The token is checked by the same function as for POST.
+  let checked = 0;
+  await handleIngest({ method: 'GET', headers: { 'x-ava-token': ['t'] }, queryParameters: { run: ['run-1'] } },
+    { checkToken: async (t) => { checked += 1; return t === 't'; }, runStatus: async () => null, log: { error() {} } });
+  assert.equal(checked, 1);
+});
+
+test('status: an unknown run is a 404, a bad request a 400, and a run never shows another run', async () => {
+  const w = world();
+  assert.equal((await status(w, 'run-1')).statusCode, 404, 'nothing stored yet');
+  await w.post(fixture('reg'), 'run-1');
+  await w.drain();
+  assert.equal((await status(w, 'run-2')).statusCode, 404, 'only run-1 exists');
+  assert.deepEqual(JSON.parse((await status(w, 'run-2')).body), { error: 'unknown run' });
+  assert.equal((await status(w, undefined)).statusCode, 400);
+  assert.equal((await status(w, 'bad run!')).statusCode, 400);
+  // A second run is reported on its own: it does not carry run-1's counts or issues.
+  await w.post(fixture('mem'), 'run-2');
+  await w.drain();
+  const one = JSON.parse((await status(w, 'run-1')).body);
+  const two = JSON.parse((await status(w, 'run-2')).body);
+  assert.equal(one.run, 'run-1');
+  assert.deepEqual(one.issues, ['AVA-1']);
+  assert.equal(two.run, 'run-2');
+  assert.deepEqual(two.issues, ['AVA-2']);
+  assert.equal(two.new, 1);
+  assert.equal(JSON.stringify(two).includes('AVA-1'), false);
+});
+
+test('status: queued until every event is done, then processed with the counts and issues', async () => {
+  const w = world();
+  const posted = await request(w, { body: JSON.stringify(fixture('reg')) });
+  assert.equal(JSON.parse(posted.body).run, 'run-1', 'the 202 names the run');
+  let res = await status(w, 'run-1');
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(JSON.parse(res.body), { run: 'run-1', state: 'queued', new: 0, known: 0, regressed: 0, fixed: 0, issues: [] });
+  // One of the two events done is still queued.
+  const [first, ...rest] = w.queue.splice(0);
+  await processEvent(first, w.deps);
+  assert.equal(JSON.parse((await status(w, 'run-1')).body).state, 'queued');
+  for (const e of rest) await processEvent(e, w.deps);
+  res = await status(w, 'run-1');
+  assert.deepEqual(JSON.parse(res.body), { run: 'run-1', state: 'processed', new: 1, known: 0, regressed: 0, fixed: 0, issues: ['AVA-1'] });
+  assert.equal(res.headers['Content-Type'][0], 'application/json');
+  // Reading changes nothing.
+  assert.equal(w.queue.length + w.issues.size, 1);
+});
+
+test('status lists at most 100 issues and says when it cut the list', async () => {
+  const w = world();
+  await w.post(fixture('reg'), 'run-1');
+  await w.drain();
+  const keys = (n) => Array.from({ length: n }, (_, i) => `AVA-${i + 1}`);
+  const body = async (n) => {
+    w.ingestDeps.db = { ...w.db, issuesForRuns: async () => ({ 'run-1': keys(n) }) };
+    return JSON.parse((await status(w, 'run-1')).body);
+  };
+  const exact = await body(100);
+  assert.equal(exact.issues.length, 100);
+  assert.equal('truncated' in exact, false, '100 is not cut');
+  const cut = await body(101);
+  assert.equal(cut.issues.length, 100);
+  assert.deepEqual(cut.issues.slice(-1), ['AVA-100']);
+  assert.equal(cut.truncated, true);
+  const big = await body(5000);
+  assert.equal(big.issues.length, 100);
+  assert.equal(big.truncated, true);
+});
+
+test('status follows the lifecycle: known, fixed, regressed', async () => {
+  const w = world();
+  const run = async (report, id) => { await w.post(report, id); await w.drain(); return JSON.parse((await status(w, id)).body); };
+  assert.equal((await run(fixture('reg'), 'r1')).new, 1);
+  const r2 = await run(fixture('reg'), 'r2');
+  assert.deepEqual([r2.new, r2.known, r2.regressed, r2.fixed, r2.issues], [0, 1, 0, 0, ['AVA-1']]);
+  const r3 = await run(fixture('reg_pass'), 'r3');
+  assert.deepEqual([r3.new, r3.known, r3.regressed, r3.fixed, r3.issues], [0, 0, 0, 1, ['AVA-1']]);
+  const r4 = await run(fixture('reg'), 'r4');
+  assert.deepEqual([r4.new, r4.known, r4.regressed, r4.fixed, r4.state], [0, 0, 1, 0, 'processed']);
 });
 
 // ---- the lifecycle ------------------------------------------------------------

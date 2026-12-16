@@ -112,3 +112,19 @@ export function planFixes(test, prior, presentElsewhere) {
   const now = new Set(test.sigs);
   return prior.filter((p) => !now.has(p.sig) && !presentElsewhere.has(p.sig));
 }
+
+// What the status endpoint says about one run, from its stored row.
+//   pending: tests of the run that still have queue events waiting
+// `known` is the bugs this run hit that were already open before it.
+// At most MAX_STATUS_ISSUES keys are listed; `truncated: true` says there were more.
+export const MAX_STATUS_ISSUES = 100;
+export function runStatusBody(run, { pending = 0, issues = [] } = {}) {
+  const n = (v) => Number(v ?? 0);
+  return {
+    run: run.run_id,
+    state: pending > 0 ? 'queued' : 'processed',
+    new: n(run.new_count), known: n(run.recurring_count), regressed: n(run.regressed_count), fixed: n(run.fixed_count),
+    issues: issues.slice(0, MAX_STATUS_ISSUES),
+    ...(issues.length > MAX_STATUS_ISSUES ? { truncated: true } : {}),
+  };
+}

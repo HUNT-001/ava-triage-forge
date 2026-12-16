@@ -2,7 +2,7 @@
 // the web trigger and the admin page's "Load sample run", so the sample goes
 // through exactly the same path as a real AVA post.
 import { Queue } from '@forge/events';
-import { batches, reportEvents } from './core/lifecycle.js';
+import { batches, reportEvents, runStatusBody } from './core/lifecycle.js';
 import { RUN_ID_RE, TriageError, parseReport } from './core/triage.js';
 import { getConfig } from './config.js';
 import * as realDb from './db.js';
@@ -37,4 +37,14 @@ export async function ingestReport(body, runId = defaultRunId(), { db, getConfig
     run: runId, test: testKey, findings: events.length - 1, passed: report.passed === true,
     ...(report.ci ? { ci: true } : {}), jobIds,
   };
+}
+
+// The stored status of one run, or null if there is none. Counts and issues
+// come from what the consumer already wrote; nothing is triaged again here.
+export async function runStatus(runId, { db } = realIngest) {
+  await db.ensureSchema();
+  const run = await db.getRun(runId);
+  if (!run) return null;
+  const [pending, issues] = await Promise.all([db.pendingTests(runId), db.issuesForRuns([runId])]);
+  return runStatusBody(run, { pending, issues: issues[runId] ?? [] });
 }

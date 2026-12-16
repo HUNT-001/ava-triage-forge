@@ -127,9 +127,15 @@ export async function markEventDone(runId, testKey, eventKey) {
 export async function pageDue(runId) {
   const [run] = await q('SELECT page_dirty FROM runs WHERE run_id = ?', runId);
   if (!run || !Number(run.page_dirty)) return false;
+  return (await pendingTests(runId)) === 0;
+}
+
+// How many tests of the run still have queue events waiting. Runs stored
+// before events were counted expect none, so they read as processed.
+export async function pendingTests(runId) {
   const [open] = await q(`SELECT COUNT(*) AS n FROM run_tests t WHERE t.run_id = ?
     AND (SELECT COUNT(*) FROM run_events e WHERE e.run_id = t.run_id AND e.test_key = t.test_key) < t.expected_events`, runId);
-  return Number(open.n) === 0;
+  return Number(open.n);
 }
 
 export async function clearPageDirty(runId) {

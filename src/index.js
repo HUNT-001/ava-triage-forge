@@ -6,7 +6,7 @@ import { handleIngest } from './core/http.js';
 import { RUN_ID_RE, evidenceText } from './core/triage.js';
 import * as db from './db.js';
 import * as jira from './jira.js';
-import { ingestReport } from './pipeline.js';
+import { ingestReport, runStatus } from './pipeline.js';
 import { signoffStatus } from './signoff-data.js';
 
 export { consume } from './consumer.js';
@@ -15,7 +15,8 @@ export { handler as macroResolver } from './macro.js';
 export { handler as issueResolver, contextStatus } from './issue.js';
 
 // POST <webtrigger-url>?run=<runId>   header x-ava-token, body = bug_report.json
-export const ingest = (request) => handleIngest(request, { checkToken, ingestReport });
+// GET  <webtrigger-url>?run=<runId>   header x-ava-token: that run's status
+export const ingest = (request) => handleIngest(request, { checkToken, ingestReport, runStatus });
 
 // Lifecycle trigger: apply the schema as soon as the app is installed or
 // upgraded. Every other entry point also applies it lazily.

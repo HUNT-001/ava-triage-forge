@@ -54,14 +54,28 @@ export function makeWorld({ config = { projectKey: 'AVA', issueTypeName: 'Bug', 
       w.runEvents.add(id);
       return true;
     },
+    pendingTests: async (runId) => [...w.runTests.values()].filter((t) => t.runId === runId).filter((t) => {
+      const done = [...w.runEvents].filter((e) => e.startsWith(`${runId}|${t.testKey}|`)).length;
+      return done < t.expected;
+    }).length,
     pageDue: async (runId) => {
       const run = w.runs.get(runId);
       if (!run?.dirty) return false;
-      return [...w.runTests.values()].filter((t) => t.runId === runId).every((t) => {
-        const done = [...w.runEvents].filter((e) => e.startsWith(`${runId}|${t.testKey}|`)).length;
-        return done >= t.expected;
-      });
+      return (await db.pendingTests(runId)) === 0;
     },
+    // The row as Forge SQL returns it, for the status endpoint.
+    getRun: async (runId) => {
+      const r = w.runs.get(runId);
+      return r && {
+        run_id: r.runId, new_count: r.counts.new, recurring_count: r.counts.recurring,
+        fixed_count: r.counts.fixed, regressed_count: r.counts.regressed,
+      };
+    },
+    // Issues the run touched: findings it saw, and findings it fixed.
+    issuesForRuns: async (runIds) => Object.fromEntries(runIds.map((id) => [id, [...new Set([
+      ...[...w.occurrences.values()].filter((o) => o.runId === id).map((o) => w.findings.get(o.sig)?.issueKey),
+      ...[...w.events.values()].filter((e) => e.runId === id).map((e) => w.findings.get(e.sig)?.issueKey),
+    ].filter(Boolean))].sort()])),
     clearPageDirty: async (runId) => { w.runs.get(runId).dirty = false; },
     bumpRun: async (runId, outcome) => { w.runs.get(runId).counts[outcome] += 1; },
     getFinding: async (sig) => (w.findings.has(sig) ? { ...w.findings.get(sig) } : null),
