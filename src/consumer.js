@@ -91,13 +91,16 @@ export async function handleTest(test, { db, jira } = realDeps) {
 export async function finishEvent(body, config, deps = realDeps) {
   const { db, jira, publishSignoff: publish } = deps;
   await db.markEventDone(body.runId, body.testKey, eventKey(body));
-  if (false) return false;
+  if (!(await db.pageDue(body.runId))) return false;
   try {
     const pageId = await publish(body.runId, config);
     if (pageId) await db.clearPageDirty(body.runId);
     return Boolean(pageId);
   } catch (e) {
-    if (e instanceof jira.RateLimited) throw e;
+    // The page stays marked as changed, so a redelivery writes it. Retry what may
+    // pass (rate limits, 5xx, network, database); a 4xx (space deleted, no
+    // access, Confluence not installed) will not, and must not block Jira.
+    if (!(e.status >= 400 && e.status < 500)) throw e;
     console.warn(`run ${body.runId}: no sign-off page`, e.message);
     return false;
   }

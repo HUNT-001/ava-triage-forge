@@ -38,6 +38,10 @@ export function parseCi(raw, fail) {
     out[key] = v;
   }
   if (!Object.keys(out).length) return null;
+  // Git forbids '..' in a ref name; here it would only steer a link elsewhere.
+  if (out.branch && out.branch.split('/').some((p) => p === '..' || p === '.')) {
+    throw fail('ci.branch has characters that are not allowed');
+  }
   if (out.provider && !PROVIDERS.includes(out.provider)) {
     throw fail(`ci.provider must be one of ${PROVIDERS.join(', ')}`);
   }

@@ -273,18 +273,34 @@ test('the page is not written while events are still waiting', async () => {
   assert.deepEqual(w.published, ['r1']);
 });
 
-test('a failed page write is retried by the next event or redelivery, not lost', async () => {
+test('a transient page failure on the last event is retried by the queue, not lost', async () => {
   const w = world();
-  w.faults.publish = 1;
+  w.faults.publish = 1; // no HTTP status: a network or server error
   await w.post(fixture('reg'), 'r1');
-  await w.drain();
+  const events = w.queue.splice(0);
+  // The consumer lets the error out, so the platform redelivers that event.
+  await assert.rejects(async () => { for (const e of events) await processEvent(e, w.deps); }, /injected failure: publish/);
   assert.deepEqual(w.published, [], 'the write failed, Jira work still happened');
   assert.equal(w.issues.size, 1);
-  // The queue redelivers the last event after a failure; the run is still dirty.
-  await processEvent({ kind: 'test', runId: 'r1', testKey: [...w.tests.keys()][0], passed: false, complete: true, sigs: [SIG] }, w.deps);
+  await processEvent(events.at(-1), w.deps);
   assert.deepEqual(w.published, ['r1']);
   assert.equal(w.issues.size, 1);
   assert.equal(w.occurrences.size, 1);
+  assert.equal(comments(w, 'AVA-1').length, 0, 'the redelivery added no comment');
+});
+
+test('a refused page write (4xx) never blocks the Jira work or loops', async () => {
+  const w = world();
+  w.faults.publish = 1;
+  w.faults.publishStatus = 404; // the space is gone
+  await w.post(fixture('reg'), 'r1');
+  await w.drain(); // does not throw
+  assert.deepEqual(w.published, []);
+  assert.equal(w.issues.size, 1);
+  // The next report for the run finds it still marked as changed and writes it.
+  await w.post(fixture('mem'), 'r1');
+  await w.drain();
+  assert.deepEqual(w.published, ['r1']);
 });
 
 test('without a Confluence space nothing is written and nothing breaks', async () => {

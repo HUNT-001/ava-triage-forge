@@ -23,7 +23,11 @@ export function makeWorld({ config = { projectKey: 'AVA', issueTypeName: 'Bug', 
   };
   const fault = (name) => {
     const f = w.faults[name];
-    if (f > 0) { w.faults[name] = f - 1; throw new Error(`injected failure: ${name}`); }
+    if (f > 0) {
+      w.faults[name] = f - 1;
+      // `<name>Status` makes the failure look like an HTTP error, e.g. publishStatus: 404.
+      throw Object.assign(new Error(`injected failure: ${name}`), { status: w.faults[`${name}Status`] });
+    }
   };
   const now = () => new Date(Date.now() + w.occurrences.size).toISOString();
 

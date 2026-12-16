@@ -40,6 +40,8 @@ test('a bad ci object is a 400, never silently kept', () => {
     { repo_full_name: 'no-slash' }, { repo_full_name: 'a/b/c' }, { pr_id: 'seven' }, { build_number: -1 },
     { branch: 'x'.repeat(251) }, { branch: 'a<script>' }, { pipeline_uuid: 'a b' }, { commit: { a: 1 } },
     { workspace: 'x'.repeat(101) }, { build_number: '1'.repeat(13) },
+    // a branch must not steer the link to another path on the host
+    { branch: '../../other' }, { branch: 'a/../b' }, { branch: './x' },
   ];
   for (const ci of bad) {
     assert.throws(() => parseReport(withCi(ci)), (e) => e instanceof TriageError && e.status === 400, JSON.stringify(ci));
