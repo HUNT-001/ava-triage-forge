@@ -58,7 +58,7 @@ Without the second install everything in Jira works, and the admin page says Con
 
 ### Configure
 
-Then, as a Jira admin, open **Apps → Manage apps → AVA Triage → Configure** and:
+Then, as a Jira admin, open **Apps → AVA Triage** in Jira's navigation (the same screen is behind **Configure** in the app's entry under Manage apps; it is not listed in the admin settings sidebar) and:
 
 1. pick the Jira project (the app uses its Bug type, or Task),
 2. optionally pick a Confluence space for sign-off pages,

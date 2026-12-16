@@ -5,7 +5,7 @@ import { Queue } from '@forge/events';
 import { batches, reportEvents } from './core/lifecycle.js';
 import { RUN_ID_RE, TriageError, parseReport } from './core/triage.js';
 import { getConfig } from './config.js';
-import * as db from './db.js';
+import * as realDb from './db.js';
 
 export const QUEUE_KEY = 'ava-findings';
 // One key, limit 1: events are processed one at a time, so the consumer's
@@ -15,20 +15,26 @@ const queue = new Queue({ key: QUEUE_KEY });
 
 export const defaultRunId = () => `run-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}`;
 
-export async function ingestReport(body, runId = defaultRunId()) {
+// Replaceable so the whole ingest path runs under `node --test`.
+export const realIngest = { db: realDb, getConfig, push: (batch) => queue.push(batch) };
+
+export async function ingestReport(body, runId = defaultRunId(), { db, getConfig: config_, push } = realIngest) {
   if (!RUN_ID_RE.test(runId)) throw new TriageError('run id must be 1-80 chars of [A-Za-z0-9_.:-]');
-  const config = await getConfig();
+  const config = await config_();
   if (!config.projectKey) {
     throw new TriageError('AVA Triage is not configured yet: a Jira admin must pick a project on the app\'s admin page', 409);
   }
   const report = parseReport(body);
   const { testKey, events } = reportEvents(report, runId);
   await db.ensureSchema();
-  await db.recordReport(runId, report.status, testKey);
+  await db.recordReport(runId, report.status, testKey, { ci: report.ci ?? null, expected: events.length });
   const jobIds = [];
   for (const batch of batches(events)) {
-    const { jobId } = await queue.push(batch.map((e) => ({ body: e, concurrency: CONCURRENCY })));
+    const { jobId } = await push(batch.map((e) => ({ body: e, concurrency: CONCURRENCY })));
     jobIds.push(jobId);
   }
-  return { run: runId, test: testKey, findings: events.length - 1, passed: report.passed === true, jobIds };
+  return {
+    run: runId, test: testKey, findings: events.length - 1, passed: report.passed === true,
+    ...(report.ci ? { ci: true } : {}), jobIds,
+  };
 }

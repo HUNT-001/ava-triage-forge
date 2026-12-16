@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, DynamicTable, Frame, Heading, Inline, Label, Link, Lozenge, SectionMessage, Select, Spinner, Stack,
-  Text, useProductContext,
+  Box, Button, CodeBlock, DynamicTable, Heading, Inline, Label, Link, Lozenge, SectionMessage, Select, Spinner, Stack,
+  Tab, TabList, TabPanel, Tabs, Text, useProductContext,
 } from '@forge/react';
-import { events, invoke } from '@forge/bridge';
-import { checklist, formatTime, issueSearchPath } from '../core/admin.js';
+import { invoke } from '@forge/bridge';
+import { checklist, formatTime, issueSearchPath, sendSnippets } from '../core/admin.js';
 
 const projectOption = (p) => ({ label: `${p.name} (${p.key})`, value: p.key });
 const spaceOption = (s) => ({ label: `${s.name} (${s.key})`, value: s.id, space: s });
@@ -85,6 +85,48 @@ function Runs({ runs }) {
   );
 }
 
+// The web trigger URL, the ingest token and ready-made send snippets. UI Kit
+// cannot write to the clipboard, so the text is in code blocks to select.
+function Connect({ state, busy, confirming, newToken, onRotate }) {
+  const context = useProductContext();
+  const { url, token } = state;
+  return (
+    <Stack space="space.150">
+      <Text>CI posts each bug_report.json to the URL below with {'?run=<run id>'} and the token in the x-ava-token header. Add an optional ci object to the report to show the commit and pipeline on the issue (see examples/).</Text>
+      <Label labelFor="url">Web trigger URL</Label>
+      <CodeBlock language="text" text={url} shouldWrapLongLines showLineNumbers={false} />
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Text>
+          {token
+            ? `Token ending in …${token.last4}, created ${formatTime(token.createdAt, context?.locale, context?.timezone)}.`
+            : 'No token yet. CI sends it in the x-ava-token header.'}
+        </Text>
+        <Button appearance={token ? 'default' : 'primary'} isDisabled={Boolean(busy)} onClick={onRotate}>
+          {confirming ? 'Click again: the old token stops working' : token ? 'Rotate token' : 'Generate token'}
+        </Button>
+      </Inline>
+      {newToken && (
+        <SectionMessage appearance="warning" title="New token. Copy it now, it is shown only once.">
+          <CodeBlock language="text" text={newToken} showLineNumbers={false} />
+        </SectionMessage>
+      )}
+      <Tabs id="snippets">
+        <TabList>
+          {sendSnippets(url, newToken).map((s) => <Tab key={s.id}>{s.label.split(' (')[0]}</Tab>)}
+        </TabList>
+        {sendSnippets(url, newToken).map((s) => (
+          <TabPanel key={s.id}>
+            <Stack space="space.100">
+              <Text>{s.label}</Text>
+              <CodeBlock language="bash" text={s.text} showLineNumbers={false} />
+            </Stack>
+          </TabPanel>
+        ))}
+      </Tabs>
+    </Stack>
+  );
+}
+
 function App() {
   const [state, setState] = useState(null);
   const [error, setError] = useState(null);
@@ -93,6 +135,8 @@ function App() {
   const [projects, setProjects] = useState([]);
   const [project, setProject] = useState(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [newToken, setNewToken] = useState(null);
 
   const load = async () => {
     try {
@@ -117,9 +161,6 @@ function App() {
   useEffect(() => {
     load();
     search();
-    // The token is generated inside the frame; refresh the checklist after.
-    const subscription = events.on('ava.token-changed', load);
-    return () => { subscription.then((s) => s.unsubscribe()); };
   }, []);
 
   const run = async (name, fn) => {
@@ -133,6 +174,16 @@ function App() {
     } finally {
       setBusy(null);
     }
+  };
+
+  // Rotating breaks whoever uses the old token, so ask for a second click.
+  const rotate = () => {
+    if (state.token && !confirmRotate) return setConfirmRotate(true);
+    setConfirmRotate(false);
+    return run('token', async () => {
+      setNewToken((await invoke('rotateToken')).token);
+      await load();
+    });
   };
 
   const saveProject = () => run('project', async () => {
@@ -164,6 +215,8 @@ function App() {
   });
 
   if (!state && !error) return <Spinner label="Loading AVA Triage settings" />;
+  // Nothing to show if the settings could not be read, e.g. for a non-admin.
+  if (!state) return <SectionMessage appearance="error" title="Cannot open AVA Triage"><Text>{error}</Text></SectionMessage>;
 
   const config = state?.config || {};
   const spaces = state?.spaces || {};
@@ -171,7 +224,7 @@ function App() {
 
   return (
     <Stack space="space.300">
-      <Text>AVA Triage turns AVA's RTL-vs-ISS bug reports into deduplicated Jira issues. Pick a project, generate a token, and point AVA at the URL below.</Text>
+      <Text>AVA Triage turns AVA's RTL-vs-ISS bug reports into deduplicated Jira issues. Pick a project, generate a token, and point your CI (Bitbucket Pipelines first) at the URL below.</Text>
       {error && <SectionMessage appearance="error" title="Something went wrong"><Text>{error}</Text></SectionMessage>}
       {notice && <SectionMessage appearance="success"><Text>{notice}</Text></SectionMessage>}
       {config.fromEnv && (
@@ -216,8 +269,7 @@ function App() {
       </Section>
 
       <Section title="3. Connect AVA">
-        <Text>AVA posts each bug_report.json to the URL below with {'?run=<run id>'} and the token.</Text>
-        <Frame resource="connect-frame" />
+        <Connect state={state} busy={busy} confirming={confirmRotate} newToken={newToken} onRotate={rotate} />
       </Section>
 
       <Section title="4. Try it">

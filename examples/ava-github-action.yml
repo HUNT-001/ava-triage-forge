@@ -1,0 +1,54 @@
+# AVA Triage from GitHub Actions: send every bug_report*.json to the Forge web trigger.
+# This is the secondary example; the primary CI path is examples/bitbucket-pipelines.yml.
+#
+# Repository settings: add the secret AVA_INGEST_TOKEN and the variable AVA_TRIAGE_URL
+# (the web trigger URL from the AVA Triage admin page).
+# The job fails when a post fails. The ci object uses the documented GITHUB_* variables;
+# an empty one (for example the pull request number outside a pull request) is left out.
+# For GitHub, ci.pipeline_uuid carries the run id and ci.build_number the run number.
+name: ava
+on: [push, pull_request]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Replace with your AVA run, writing bug_report*.json files.
+      - name: Run AVA
+        id: ava
+        run: ./run-ava.sh
+        continue-on-error: true
+
+      - name: Send AVA reports to Jira
+        if: always()
+        shell: bash
+        env:
+          AVA_TRIAGE_URL: ${{ vars.AVA_TRIAGE_URL }}
+          AVA_INGEST_TOKEN: ${{ secrets.AVA_INGEST_TOKEN }}
+          PR_ID: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          : "${AVA_TRIAGE_URL:?add the AVA_TRIAGE_URL repository variable}"
+          : "${AVA_INGEST_TOKEN:?add the AVA_INGEST_TOKEN repository secret}"
+          ci=$(jq -cn --arg provider github --arg repo_full_name "$GITHUB_REPOSITORY" \
+            --arg commit "$GITHUB_SHA" --arg branch "$BRANCH" --arg pr_id "$PR_ID" \
+            --arg pipeline_uuid "$GITHUB_RUN_ID" --arg build_number "$GITHUB_RUN_NUMBER" \
+            '$ARGS.named | with_entries(select(.value != ""))')
+          list=$(mktemp)
+          find . -name 'bug_report*.json' -not -path './.git/*' -not -path './node_modules/*' | sort > "$list"
+          [ -s "$list" ] || { echo "no bug_report*.json found, nothing to send" >&2; exit 1; }
+          while IFS= read -r report; do
+            body=$(mktemp)
+            jq -c --argjson ci "$ci" '. + {ci: $ci}' "$report" > "$body"
+            curl --fail-with-body -sS -X POST "$AVA_TRIAGE_URL?run=gh-$GITHUB_RUN_ID" \
+              -H "Content-Type: application/json" -H "x-ava-token: $AVA_INGEST_TOKEN" \
+              --data-binary "@$body"
+            echo
+          done < "$list"
+
+      - name: Fail if AVA failed
+        if: steps.ava.outcome == 'failure'
+        run: exit 1

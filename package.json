@@ -8,8 +8,7 @@
   "scripts": {
     "test": "node --test",
     "lint": "forge lint",
-    "build": "node scripts/build-frame.js",
-    "deploy": "npm run build && forge deploy"
+    "deploy": "forge deploy"
   },
   "dependencies": {
     "@forge/api": "^8.5.1",
@@ -23,8 +22,5 @@
   },
   "engines": {
     "node": ">=22"
-  },
-  "devDependencies": {
-    "esbuild": "^0.28.2"
   }
 }

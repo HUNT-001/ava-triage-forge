@@ -72,7 +72,19 @@ migrationRunner
     run_id VARCHAR(80) NOT NULL,
     test_key VARCHAR(16) NOT NULL,
     PRIMARY KEY (run_id, test_key)
-  )`);
+  )`)
+  // CI provenance, and the bookkeeping that tells the consumer when every
+  // queued event of a run's reports is done (one Confluence write per run).
+  .enqueue('v007_runs_ci', 'ALTER TABLE runs ADD COLUMN ci_json TEXT NULL')
+  .enqueue('v008_runs_page_dirty', 'ALTER TABLE runs ADD COLUMN page_dirty BOOLEAN NOT NULL DEFAULT 0')
+  .enqueue('v009_run_tests_expected', 'ALTER TABLE run_tests ADD COLUMN expected_events INT NOT NULL DEFAULT 0')
+  .enqueue('v010_run_events', `CREATE TABLE IF NOT EXISTS run_events (
+    run_id VARCHAR(80) NOT NULL,
+    test_key VARCHAR(16) NOT NULL,
+    event_key VARCHAR(20) NOT NULL,
+    PRIMARY KEY (run_id, test_key, event_key)
+  )`)
+  .enqueue('v011_occurrences_ci', 'ALTER TABLE occurrences ADD COLUMN ci_json TEXT NULL');
 
 // Apply pending migrations once per warm function instance. The runner
 // records what it applied, so re-running is cheap and safe.
@@ -87,11 +99,41 @@ const now = () => new Date().toISOString();
 const str = (v, n) => (v === null || v === undefined ? null : String(v).slice(0, n));
 
 // ---- runs ------------------------------------------------------------------
-export async function recordReport(runId, status, testKey) {
-  await q('INSERT IGNORE INTO run_tests (run_id, test_key) VALUES (?, ?)', runId, testKey);
-  await q(`INSERT INTO runs (run_id, received_at, status, reports) VALUES (?, ?, ?, 1)
+// `expected` is how many queue events this report becomes. Posting the same
+// report again writes the same number, so it changes nothing.
+export async function recordReport(runId, status, testKey, { ci = null, expected = 0 } = {}) {
+  await q(`INSERT INTO run_tests (run_id, test_key, expected_events) VALUES (?, ?, ?)
+    ON DUPLICATE KEY UPDATE expected_events = VALUES(expected_events)`, runId, testKey, expected);
+  await q(`INSERT INTO runs (run_id, received_at, status, reports, ci_json) VALUES (?, ?, ?, 1, ?)
     ON DUPLICATE KEY UPDATE reports = reports + 1,
-      status = IF(status = 'failed', 'failed', VALUES(status))`, runId, now(), str(status, 32));
+      status = IF(status = 'failed', 'failed', VALUES(status)),
+      ci_json = COALESCE(VALUES(ci_json), ci_json)`, runId, now(), str(status, 32), ci ? JSON.stringify(ci) : null);
+}
+
+// An event is done once its Jira work and its rows are written. Returns true
+// the first time, so a redelivered event does not dirty the run's page again.
+export async function markEventDone(runId, testKey, eventKey) {
+  const seen = await q('SELECT 1 AS hit FROM run_events WHERE run_id = ? AND test_key = ? AND event_key = ?',
+    runId, testKey, eventKey);
+  if (seen.length) return false;
+  // Dirty first: a crash between the two statements retries the event.
+  await q('UPDATE runs SET page_dirty = 1 WHERE run_id = ?', runId);
+  await q('INSERT IGNORE INTO run_events (run_id, test_key, event_key) VALUES (?, ?, ?)', runId, testKey, eventKey);
+  return true;
+}
+
+// The run's page is due when something changed since it was last written and
+// every event of every report posted so far is done.
+export async function pageDue(runId) {
+  const [run] = await q('SELECT page_dirty FROM runs WHERE run_id = ?', runId);
+  if (!run || !Number(run.page_dirty)) return false;
+  const [open] = await q(`SELECT COUNT(*) AS n FROM run_tests t WHERE t.run_id = ?
+    AND (SELECT COUNT(*) FROM run_events e WHERE e.run_id = t.run_id AND e.test_key = t.test_key) < t.expected_events`, runId);
+  return Number(open.n) === 0;
+}
+
+export async function clearPageDirty(runId) {
+  await q('UPDATE runs SET page_dirty = 0 WHERE run_id = ?', runId);
 }
 
 const COUNTERS = { new: 'new_count', recurring: 'recurring_count', fixed: 'fixed_count', regressed: 'regressed_count' };
@@ -238,16 +280,16 @@ export async function hasOccurrence(sig, runId, testKey) {
   return rows.length > 0;
 }
 
-export async function addOccurrences(sig, runId, testKey, evidence) {
+export async function addOccurrences(sig, runId, testKey, evidence, ci = null) {
   for (const e of evidence) {
     await q(`INSERT IGNORE INTO occurrences (id, sig, run_id, test_key, step, pc, instr, disasm, rtl_value, iss_value,
-        description, severity, rtl_entry_json, iss_entry_json, context_json, repro, seen_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        description, severity, rtl_entry_json, iss_entry_json, context_json, repro, seen_at, ci_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     occurrenceId(sig, runId, testKey, e.step), sig, runId, testKey,
     Number.isInteger(e.step) ? e.step : null, str(e.pc, 32), str(e.instr, 32), str(e.disasm, 128),
     str(e.rtl, 256), str(e.iss, 256), str(e.description, 4000), str(e.severity, 16),
     e.rtlEntry ? JSON.stringify(e.rtlEntry) : null, e.issEntry ? JSON.stringify(e.issEntry) : null,
-    JSON.stringify(e.context || []), str(e.repro, 2000), now());
+    JSON.stringify(e.context || []), str(e.repro, 2000), now(), ci ? JSON.stringify(ci) : null);
   }
 }
 
@@ -263,9 +305,16 @@ export async function runsForSig(sig) {
 
 export async function latestOccurrence(sig) {
   const [r] = await q(`SELECT run_id, step, pc, instr, disasm, rtl_value, iss_value, description, repro,
-      rtl_entry_json, iss_entry_json, context_json
+      rtl_entry_json, iss_entry_json, context_json, ci_json
     FROM occurrences WHERE sig = ? ORDER BY seen_at DESC, step ASC LIMIT 1`, sig);
   return r ?? null;
+}
+
+// First and last time any test showed the bug, and in how many runs.
+export async function occurrenceSpan(sig) {
+  const [r] = await q(`SELECT MIN(seen_at) AS first_seen, MAX(seen_at) AS last_seen, COUNT(DISTINCT run_id) AS runs
+    FROM occurrences WHERE sig = ?`, sig);
+  return { firstSeen: r?.first_seen ?? null, lastSeen: r?.last_seen ?? null, runs: Number(r?.runs ?? 0) };
 }
 
 export async function seenRuns(sig) {
@@ -308,7 +357,7 @@ export async function deleteFinding(sig) {
 
 // Everything that is left once the findings are gone.
 export async function clearRuns() {
-  for (const table of ['occurrences', 'finding_events', 'run_tests', 'tests', 'runs']) {
+  for (const table of ['occurrences', 'finding_events', 'run_events', 'run_tests', 'tests', 'runs']) {
     await q(`DELETE FROM ${table}`);
   }
 }

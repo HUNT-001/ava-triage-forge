@@ -5,7 +5,9 @@ Bonus entries: Best Agents (primary), Best app with Atlassian MCP. I dropped Bes
 Judging, equal weight: technical implementation (non-trivial, no single hardcoded path), design (complete product, not a PoC), impact, innovation, presentation.
 Theme: put the right context in front of the team at the right moment. Pitch line: the moment an engineer opens a verification bug, the RTL-vs-ISS evidence is already there.
 
-## State on 10 Dec
+## State on 11 Dec
+**Production (2.1.0) is installed on one-atlas-czht**, Jira and Confluence, not configured yet. The development copy was removed from that site; development stays on tanushpavan3. Setup now has a `jira:globalPage` under Apps (admins only, and every resolver checks admin rights). That site shows Ask Rovo.
+
 **M1 is done and verified** on tanushpavan3.atlassian.net: the admin page saves project AVA, the sample run and a posted run recurred the existing issues.
 
 Lifecycle verified on AVA-1 (10 Dec), checking the issue, its comments and the SQL rows after each step:
@@ -132,8 +134,12 @@ Still open (later milestones): app.compatibility rules for an existing app · Co
 - **rovo:mcp** (Preview, [docs](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/)): one per app, `key`, `name` (max 30), `tools` (action keys). External clients use `https://mcp.atlassian.com/forge/<appId>` with OAuth, after an admin enables the tools under Connected apps.
 - **app.rovo** ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/#rovo)): required with those modules from 5 Jan 2027: `tag` (max 8), `description` (max 100), `keywords` (max 50 characters together).
 
+### Verified for the global page (11 Dec)
+- `jira:globalPage` (one per app) is listed under Apps; `displayConditions: canAdministerJira: true` only hides it.
+- A `jira:adminPage` with `useAsConfig` or `useAsGetStarted` is not shown in the admin sidebar ([docs](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-admin-page/)). Both sites behave that way.
+
 ### Open questions
-- Is Rovo available on the demo and judging sites? It is not on tanushpavan3, and the Best Agents entry needs it for the video.
+- Is Rovo available on the judging sites? one-atlas-czht has it (the AVA agent is not tried there yet); tanushpavan3 does not.
 - Do the actions' `asUser` checks work when an MCP client or an automation rule calls them?
 - Does a user other than me get an access prompt on first view of the panel (the `asUser` check)? I got none as the installing admin.
 - Is there a way to show the issue panel without the admin's "Show for all work items" step? I found none.

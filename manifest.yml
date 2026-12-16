@@ -16,6 +16,18 @@ modules:
       useAsConfig: true
       useAsGetStarted: true
 
+  # The same setup UI, reachable from Apps in Jira's navigation. The display
+  # condition only hides it; the resolver checks admin rights itself.
+  jira:globalPage:
+    - key: ava-home
+      title: AVA Triage
+      resource: admin-ui
+      render: native
+      resolver:
+        function: admin-resolver-fn
+      displayConditions:
+        canAdministerJira: true
+
   # Shown only on issues this app created (they carry the `ava` property).
   jira:issuePanel:
     - key: ava-evidence-panel
@@ -267,8 +279,6 @@ app:
 resources:
   - key: admin-ui
     path: src/frontend/admin.jsx
-  - key: connect-frame
-    path: static/connect
   - key: macro-ui
     path: src/frontend/macro.jsx
   - key: panel-ui

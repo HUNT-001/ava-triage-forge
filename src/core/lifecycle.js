@@ -33,7 +33,7 @@ export function reportEvents(report, runId, { maxEventBytes = MAX_EVENT_BYTES } 
   const test = testKey(report);
   const fs = findings(report, runId);
   const events = fs.map((f) => fit({
-    kind: 'finding', runId, testKey: test,
+    kind: 'finding', runId, testKey: test, ...(report.ci ? { ci: report.ci } : {}),
     finding: {
       sig: f.sig, type: f.type, field: f.field, mnemonic: f.mnemonic,
       hits: f.evidence.length, evidence: f.evidence.slice(0, MAX_EVIDENCE_PER_EVENT),
@@ -43,9 +43,13 @@ export function reportEvents(report, runId, { maxEventBytes = MAX_EVENT_BYTES } 
     kind: 'test', runId, testKey: test, passed: report.passed === true && fs.length === 0,
     complete: reportComplete(report), status: report.status, sigs: fs.map((f) => f.sig),
     reprocmd: report.reprocmd ?? null, rtlLog: report.rtl_log ?? null,
+    ...(report.ci ? { ci: report.ci } : {}),
   });
   return { testKey: test, events };
 }
+
+// A stable name for an event inside its report, so a redelivery is recognised.
+export const eventKey = (e) => (e.kind === 'finding' ? `f:${e.finding.sig}` : 'test');
 
 // Split events into pushes that respect the count and size limits.
 export function batches(events, { maxCount = MAX_EVENTS_PER_PUSH, maxBytes = MAX_PUSH_BYTES } = {}) {

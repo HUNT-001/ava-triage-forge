@@ -34,7 +34,7 @@ async function call(path, init = {}, as = api.asApp()) {
   }
 }
 
-export async function createIssue({ projectKey, issueTypeId, issueTypeName, summary, description, labels, finding }) {
+export async function createIssue({ projectKey, issueTypeId, issueTypeName, summary, description, labels, finding, ci = null }) {
   const out = await call(route`/rest/api/3/issue`, {
     method: 'POST',
     body: JSON.stringify({
@@ -43,7 +43,7 @@ export async function createIssue({ projectKey, issueTypeId, issueTypeName, summ
         issuetype: issueTypeId ? { id: issueTypeId } : { name: issueTypeName || 'Bug' },
         summary, description, labels,
       },
-      properties: [{ key: PROPERTY_KEY, value: avaProperty(finding) }],
+      properties: [{ key: PROPERTY_KEY, value: avaProperty(finding, ci) }],
     }),
   });
   return out.key;
@@ -53,9 +53,9 @@ export async function addComment(issueKey, body) {
   await call(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', body: JSON.stringify({ body }) });
 }
 
-export async function setAvaProperty(issueKey, finding) {
+export async function setAvaProperty(issueKey, finding, ci = null) {
   await call(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, {
-    method: 'PUT', body: JSON.stringify(avaProperty(finding)),
+    method: 'PUT', body: JSON.stringify(avaProperty(finding, ci)),
   });
 }
 
@@ -129,7 +129,7 @@ export async function pickIssueType(projectKey) {
   return { chosen: chosen ? { id: chosen.id, name: chosen.name } : null, available: types.map((t) => t.name) };
 }
 
-// The admin page is admin-only already; check again before changing config.
+// The global page is open to anyone with its URL, so every resolver asks.
 export async function isJiraAdmin() {
   const out = await call(route`/rest/api/3/mypermissions?permissions=ADMINISTER`, {}, api.asUser());
   return out?.permissions?.ADMINISTER?.havePermission === true;

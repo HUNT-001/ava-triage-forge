@@ -14,10 +14,10 @@ resolver.define('getEvidence', async ({ context }) => {
   await db.ensureSchema();
   const finding = await db.findingForIssue(issueKey);
   if (!finding) return { found: false };
-  const [latest, seen, events] = await Promise.all([
-    db.latestOccurrence(finding.sig), db.seenRuns(finding.sig), db.eventsForSig(finding.sig),
+  const [latest, seen, events, span] = await Promise.all([
+    db.latestOccurrence(finding.sig), db.seenRuns(finding.sig), db.eventsForSig(finding.sig), db.occurrenceSpan(finding.sig),
   ]);
-  return evidenceView({ finding, latest, seen, events });
+  return evidenceView({ finding, latest, seen, events, span });
 });
 
 export const handler = resolver.getDefinitions();

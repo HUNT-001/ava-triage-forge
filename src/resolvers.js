@@ -1,4 +1,4 @@
-// Resolvers for the Jira admin page.
+// Resolvers for the setup UI (Jira admin page and global page).
 // @forge/resolver is CommonJS (exports.default); the Forge ESM bundle hands back the
 // namespace object, so take .default when it is there.
 import ResolverModule from '@forge/resolver';
@@ -15,10 +15,11 @@ import { SAMPLE_REPORTS } from './samples.js';
 const resolver = new Resolver();
 
 async function requireAdmin() {
-  if (!(await jira.isJiraAdmin())) throw new Error('Only Jira administrators can change AVA Triage settings.');
+  if (!(await jira.isJiraAdmin())) throw new Error('Only Jira administrators can view or change AVA Triage settings.');
 }
 
 resolver.define('getState', async () => {
+  await requireAdmin();
   const [config, token, url, spaces] = await Promise.all([
     getConfig(), tokenMeta(), webTrigger.getUrl('ava-ingest'), jira.listSpaces(),
   ]);
@@ -34,7 +35,10 @@ resolver.define('getState', async () => {
   return { config, token: token || null, url, spaces, runs };
 });
 
-resolver.define('searchProjects', async ({ payload }) => jira.searchProjects(String(payload?.query || '').slice(0, 80)));
+resolver.define('searchProjects', async ({ payload }) => {
+  await requireAdmin();
+  return jira.searchProjects(String(payload?.query || '').slice(0, 80));
+});
 
 resolver.define('saveProject', async ({ payload }) => {
   await requireAdmin();

@@ -1,3 +1,5 @@
+import { ciRows, parseStoredCi } from './ci.js';
+
 // Pure view models for the issue panel and the issue context: turn stored rows
 // into the tables the UI draws. No Forge calls here.
 
@@ -80,11 +82,12 @@ export function historyRows(finding, seen, events) {
   return [...byRun.values()].sort((a, b) => when(b).localeCompare(when(a)));
 }
 
-export function evidenceView({ finding, latest, seen, events }) {
+export function evidenceView({ finding, latest, seen, events, span = null }) {
   const parse = (s, fallback) => {
     try { return s ? JSON.parse(s) : fallback; } catch { return fallback; }
   };
   const history = historyRows(finding, seen, events);
+  const regressions = events.filter((e) => e.kind === 'regressed').map((e) => ({ runId: e.runId, at: e.at }));
   return {
     found: true,
     sig: finding.sig,
@@ -97,7 +100,12 @@ export function evidenceView({ finding, latest, seen, events }) {
     lastRunId: finding.lastRunId,
     fixedRunId: finding.state === 'fixed' ? finding.fixedRunId : null,
     regressedRunId: finding.state === 'regressed' ? finding.regressedRunId : null,
-    runsSeen: seen.length,
+    runsSeen: span?.runs || seen.length,
+    firstSeenAt: span?.firstSeen ?? null,
+    lastSeenAt: span?.lastSeen ?? null,
+    regressions,
+    regressionCount: regressions.length,
+    ci: ciRows(parseStoredCi(latest?.ci_json)),
     latest: latest && {
       runId: latest.run_id,
       step: latest.step,

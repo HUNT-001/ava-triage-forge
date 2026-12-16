@@ -1,5 +1,6 @@
 // The sign-off page for one run: verdict and Confluence storage-format body.
 // Pure; no Forge calls here.
+import { ciRows } from './ci.js';
 
 export const pageTitle = (runId) => `AVA sign-off: ${runId}`;
 
@@ -20,7 +21,7 @@ export function verdict(runId, openFindings, tests) {
 
 // The state of one run as the macro and the agent report it. Only the latest
 // run has a live verdict: each test remembers just the last run it was in.
-export function runStatus({ run, latestRunId, groups, open, tests }) {
+export function runStatus({ run, latestRunId, groups, open, tests, ci = null }) {
   const runId = run.run_id;
   const current = runId === latestRunId;
   const v = current ? verdict(runId, open, tests) : null;
@@ -35,6 +36,7 @@ export function runStatus({ run, latestRunId, groups, open, tests }) {
     counts: Object.fromEntries(Object.entries(groups).map(([k, list]) => [k, list.length])),
     open: open.map(({ sig, issueKey, type, field, mnemonic, state }) => ({ sig, issueKey, type, field, mnemonic, state })),
     pageId: run.confluence_page_id ?? null,
+    ci,
   };
 }
 
@@ -58,9 +60,18 @@ function findingTable(findings, siteUrl) {
   ]));
 }
 
+// Where the run's reports came from: a table of what the pipeline sent, with
+// links only where the report carried what a link needs.
+function buildTable(runId, ci) {
+  const rows = ciRows(ci);
+  if (!rows.length) return '';
+  const cell = (r) => (r.href ? `<a href="${esc(r.href)}">${esc(r.text)}</a>` : esc(r.text));
+  return `<h2>Build</h2>${table(['Item', 'Value'], [['Run ID', `<code>${esc(runId)}</code>`], ...rows.map((r) => [esc(r.label), cell(r)])])}`;
+}
+
 //   groups: { new, regressed, recurring, fixed } findings of this run
 //   open: every open or regressed finding, whether or not this run saw it
-export function pageBody({ runId, receivedAt, testCount, groups, open, tests, siteUrl, updatedAt }) {
+export function pageBody({ runId, receivedAt, testCount, groups, open, tests, siteUrl, updatedAt, ci = null }) {
   const v = verdict(runId, open, tests);
   const section = (title, list) => `<h2>${esc(title)} (${list.length})</h2>${findingTable(list, siteUrl)}`;
   const parts = [
@@ -72,6 +83,7 @@ export function pageBody({ runId, receivedAt, testCount, groups, open, tests, si
       esc(runId), esc(String(receivedAt).slice(0, 16).replace('T', ' ')), esc(testCount),
       esc(groups.new.length), esc(groups.regressed.length), esc(groups.recurring.length), esc(groups.fixed.length),
     ]]),
+    buildTable(runId, ci),
     section('New bugs', groups.new),
     section('Regressed', groups.regressed),
     section('Recurring', groups.recurring),

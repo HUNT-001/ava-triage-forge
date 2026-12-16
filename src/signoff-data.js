@@ -1,5 +1,6 @@
 // One read of everything a sign-off needs, shared by the Confluence page, the
 // "AVA sign-off" macro and the ava-signoff-status action.
+import { parseStoredCi } from './core/ci.js';
 import { runStatus } from './core/signoff.js';
 import * as db from './db.js';
 
@@ -22,5 +23,5 @@ export async function signoffData(runId) {
 
 export async function signoffStatus(runId) {
   const data = await signoffData(runId);
-  return data && runStatus(data);
+  return data && runStatus({ ...data, ci: parseStoredCi(data.run.ci_json) });
 }

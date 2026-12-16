@@ -1,6 +1,7 @@
 // Pure triage logic: turn one AVA bug_report.json into a plan of Jira
 // changes. No Forge or Jira calls here, so all of it runs under `node --test`.
 import { createHash } from 'node:crypto';
+import { ciRows, parseCi } from './ci.js';
 import { mnemonic } from './isa.js';
 
 export const MAX_REPORT_BYTES = 2_000_000;
@@ -17,7 +18,7 @@ export class TriageError extends Error {
 
 export function parseReport(body) {
   if (typeof body !== 'string' || body.length === 0) throw new TriageError('empty body');
-  if (body.length > MAX_REPORT_BYTES) throw new TriageError('report too large', 413);
+  if (Buffer.byteLength(body) > MAX_REPORT_BYTES) throw new TriageError('report too large', 413);
   let d;
   try { d = JSON.parse(body); } catch { throw new TriageError('body is not JSON'); }
   if (!d || typeof d !== 'object' || Array.isArray(d)) throw new TriageError('not an AVA bug_report.json');
@@ -28,6 +29,9 @@ export function parseReport(body) {
   }
   if (d.passed === true && d.mismatches.length) throw new TriageError('report says passed but lists mismatches');
   if (typeof d.status !== 'string') d.status = d.passed ? 'passed' : 'failed';
+  // Optional CI provenance; a report without it is accepted as before.
+  const ci = parseCi(d.ci, (m) => new TriageError(m));
+  if (ci) d.ci = ci; else delete d.ci;
   return d;
 }
 
@@ -91,7 +95,9 @@ export function findings(report, runId) {
 
 // Issue property `ava` on every issue the app creates; JQL dedup reads it.
 export const PROPERTY_KEY = 'ava';
-export const avaProperty = (f) => ({ sig: f.sig, type: f.type, field: f.field, mnemonic: f.mnemonic });
+export const avaProperty = (f, ci = null) => ({
+  sig: f.sig, type: f.type, field: f.field, mnemonic: f.mnemonic, ...(ci ? { ci } : {}),
+});
 
 export function summaryLine(f) {
   const ev = f.evidence[0];
@@ -108,6 +114,7 @@ export function labels(f) {
 const text = (t, marks) => (marks ? { type: 'text', text: String(t), marks } : { type: 'text', text: String(t) });
 const para = (...c) => ({ type: 'paragraph', content: c });
 const code = (t) => ({ type: 'codeBlock', attrs: { language: 'bash' }, content: [text(t)] });
+const link = (t, href) => text(t, [{ type: 'link', attrs: { href } }]);
 const heading = (t, level = 3) => ({ type: 'heading', attrs: { level }, content: [text(t)] });
 
 function evidenceTable(evs) {
@@ -127,58 +134,91 @@ function evidenceTable(evs) {
   };
 }
 
-export function issueDescription(f) {
+// "Found in CI: Bitbucket Pipelines · repo · commit · branch · pipeline", with
+// links only where the report carried what the link needs. Null without ci.
+export function ciParagraph(ci) {
+  const rows = ciRows(ci);
+  if (!rows.length) return null;
+  const parts = [text('Found in CI: ', [{ type: 'strong' }])];
+  rows.forEach((r, i) => {
+    if (i) parts.push(text(' · '));
+    parts.push(r.href ? link(r.text, r.href) : text(r.text));
+  });
+  return para(...parts);
+}
+
+// What the issue has been through so far, for the comments.
+//   known: the stored finding before this event; f: the event's finding
+export function historyLine(known, f, regressions = 0) {
+  if (!known) return null;
+  const total = (known.hits ?? 0) + (f.hits ?? f.evidence.length);
+  const parts = [`${total} occurrence${total === 1 ? '' : 's'} since run ${known.firstRunId}`];
+  if (regressions) parts.push(`regressed ${regressions} time${regressions === 1 ? '' : 's'} before`);
+  return para(text(`History: ${parts.join(', ')}.`, [{ type: 'em' }]));
+}
+
+const compact = (nodes) => nodes.filter(Boolean);
+
+export function issueDescription(f, ci = null) {
   const ev = f.evidence[0];
   const content = [
     para(text('Found by AVA comparing RTL against the Spike ISS.', [{ type: 'em' }])),
     para(text(ev.description || `${f.type} on ${f.mnemonic}`)),
     heading('Evidence'),
     evidenceTable(f.evidence),
+    ciParagraph(ci),
     para(text('Signature: '), text(f.sig, [{ type: 'code' }]),
       text(` — ${f.type} / ${f.field} / ${f.mnemonic}. Every later run that hits the same signature is added to this issue instead of opening a new one.`)),
   ];
   if (ev.repro) content.push(heading('Reproduce'), code(ev.repro));
-  return { type: 'doc', version: 1, content };
+  return { type: 'doc', version: 1, content: compact(content) };
 }
 
-export function recurrenceComment(f) {
+export function recurrenceComment(f, ci = null, history = null) {
   return {
     type: 'doc', version: 1,
-    content: [
+    content: compact([
       para(text(`Seen again in run ${f.evidence[0].runId} (${f.evidence.length} occurrence${f.evidence.length > 1 ? 's' : ''}).`, [{ type: 'strong' }])),
+      history,
+      ciParagraph(ci),
       evidenceTable(f.evidence),
-    ],
+    ]),
   };
 }
 
-export function regressionComment(f) {
+export function regressionComment(f, ci = null, history = null) {
   return {
     type: 'doc', version: 1,
-    content: [
+    content: compact([
       para(text(`Regressed in run ${f.evidence[0].runId}: this bug was fixed and is back.`, [{ type: 'strong' }])),
+      history,
+      ciParagraph(ci),
       evidenceTable(f.evidence),
-    ],
+    ]),
   };
 }
 
-export function unfixComment(f) {
+export function unfixComment(f, ci = null, history = null) {
   return {
     type: 'doc', version: 1,
-    content: [
+    content: compact([
       para(text(`Still present in run ${f.evidence[0].runId} on another test, so it is not fixed after all.`, [{ type: 'strong' }])),
+      history,
+      ciParagraph(ci),
       evidenceTable(f.evidence),
-    ],
+    ]),
   };
 }
 
-export function fixedComment(runId, testKey) {
+export function fixedComment(runId, testKey, ci = null) {
   return {
     type: 'doc', version: 1,
-    content: [
+    content: compact([
       para(text(`Fixed in run ${runId}.`, [{ type: 'strong' }]),
         text(' The test that showed this bug ('), text(testKey, [{ type: 'code' }]),
         text(') ran to the end without it, and no other test still shows it. If it comes back, this issue reopens.')),
-    ],
+      ciParagraph(ci),
+    ]),
   };
 }
 

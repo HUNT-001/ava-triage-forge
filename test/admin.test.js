@@ -18,8 +18,10 @@ test('the checklist follows what is stored', () => {
 
 test('snippets carry the URL, and the token only when it is known', () => {
   const url = 'https://x.example/trigger';
-  for (const s of sendSnippets(url, 'ava_secret')) assert.ok(s.text.includes(url), s.id);
-  const [bash, ps, gh] = sendSnippets(url, 'ava_secret');
+  // The Bitbucket and GitHub steps read the URL and token from repository variables.
+  for (const s of sendSnippets(url, 'ava_secret')) assert.ok(s.id === 'bitbucket' || s.text.includes(url), s.id);
+  const [bash, ps, bb, gh] = sendSnippets(url, 'ava_secret');
+  assert.ok(!bb.text.includes('ava_secret') && !bb.text.includes(url));
   assert.ok(bash.text.includes("AVA_INGEST_TOKEN='ava_secret'"));
   assert.ok(ps.text.includes("$env:AVA_INGEST_TOKEN = 'ava_secret'"));
   assert.ok(!gh.text.includes('ava_secret'), 'the workflow file reads a repository secret');

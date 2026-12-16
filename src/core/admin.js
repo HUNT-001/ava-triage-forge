@@ -15,6 +15,50 @@ export function checklist({ config = {}, token = null, runs = [] }) {
 
 export const TOKEN_PLACEHOLDER = 'paste-your-token';
 
+// The script of examples/bitbucket-pipelines.yml and of the admin page's
+// Bitbucket snippet (test/examples.test.js keeps the file in step with it).
+// Variables are the documented BITBUCKET_* ones; an empty one is left out of
+// `ci`, never filled in. The post fails the step; the optional commit status
+// uses its own key and never changes the pipeline result.
+export const BITBUCKET_SCRIPT = String.raw`set -euo pipefail
+: "\${AVA_TRIAGE_URL:?add AVA_TRIAGE_URL as a repository variable}"
+: "\${AVA_INGEST_TOKEN:?add AVA_INGEST_TOKEN as a secured repository variable}"
+for tool in curl jq; do command -v "$tool" >/dev/null || { echo "$tool is required in the build image" >&2; exit 1; }; done
+RUN_ID="bb-\${BITBUCKET_BUILD_NUMBER:?this is not a Bitbucket Pipelines build}"
+REPO="\${BITBUCKET_REPO_FULL_NAME:-}"
+CI=$(jq -cn --arg provider bitbucket --arg workspace "\${BITBUCKET_WORKSPACE:-}" --arg repo_full_name "$REPO" --arg commit "\${BITBUCKET_COMMIT:-}" --arg branch "\${BITBUCKET_BRANCH:-}" --arg pr_id "\${BITBUCKET_PR_ID:-}" --arg pipeline_uuid "\${BITBUCKET_PIPELINE_UUID:-}" --arg build_number "$BITBUCKET_BUILD_NUMBER" '$ARGS.named | with_entries(select(.value != ""))')
+status() {
+  [ -n "\${BITBUCKET_STATUS_TOKEN:-}" ] && [ -n "$REPO" ] && [ -n "\${BITBUCKET_COMMIT:-}" ] || return 0
+  curl -sS --fail-with-body -X POST "https://api.bitbucket.org/2.0/repositories/$REPO/commit/$BITBUCKET_COMMIT/statuses/build" -H "Authorization: Bearer $BITBUCKET_STATUS_TOKEN" -H "Content-Type: application/json" -d "$(jq -cn --arg state "$1" --arg description "$2" --arg url "https://bitbucket.org/$REPO/commits/$BITBUCKET_COMMIT" '{key: "ava-triage", name: "AVA Triage", state: $state, description: $description, url: $url}')" >/dev/null || echo "warning: could not set the AVA Triage commit status" >&2
+  return 0
+}
+LIST=$(mktemp)
+find . -name 'bug_report*.json' -not -path './.git/*' -not -path './node_modules/*' | sort > "$LIST"
+[ -s "$LIST" ] || { echo "no bug_report*.json found, nothing to send" >&2; status FAILED "No AVA report found"; exit 1; }
+sent=0
+while IFS= read -r report; do
+  body=$(mktemp)
+  jq -c --argjson ci "$CI" '. + {ci: $ci}' "$report" > "$body"
+  if ! curl --fail-with-body -sS -X POST "$AVA_TRIAGE_URL?run=$RUN_ID" -H "Content-Type: application/json" -H "x-ava-token: $AVA_INGEST_TOKEN" --data-binary "@$body"; then
+    echo "failed to post $report" >&2
+    status FAILED "Could not send the AVA reports to Jira"
+    exit 1
+  fi
+  echo
+  sent=$((sent + 1))
+done < "$LIST"
+status SUCCESSFUL "Sent $sent AVA report(s) to Jira as $RUN_ID"`.replaceAll('\\$', '$');
+
+export const bitbucketStep = () => [
+  '- step:',
+  '    name: Send AVA reports to Jira',
+  '    script:',
+  '      - |',
+  "        bash <<'AVA_POST'",
+  ...BITBUCKET_SCRIPT.split('\n').map((l) => (l ? `        ${l}` : l)),
+  '        AVA_POST',
+].join('\n');
+
 // Ready-to-run ways to post a bug_report.json. `token` is only known right
 // after it is generated; otherwise a placeholder goes in.
 export function sendSnippets(url, token) {
@@ -40,6 +84,11 @@ export function sendSnippets(url, token) {
         'Invoke-RestMethod -Method Post -Uri "$($env:AVA_TRIAGE_URL)?run=run-$(Get-Date -Format yyyy-MM-dd)" `',
         '  -Headers @{ "x-ava-token" = $env:AVA_INGEST_TOKEN } -ContentType "application/json" -InFile bug_report.json',
       ].join('\n'),
+    },
+    {
+      id: 'bitbucket',
+      label: 'Bitbucket Pipelines step (add AVA_TRIAGE_URL and a secured AVA_INGEST_TOKEN as repository variables)',
+      text: bitbucketStep(),
     },
     {
       id: 'github',

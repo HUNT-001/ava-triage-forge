@@ -1,7 +1,7 @@
 import React from 'react';
 import ForgeReconciler, { CodeBlock, DynamicTable, Heading, Inline, Lozenge, Stack, Text, useProductContext } from '@forge/react';
 import { formatTime } from '../core/admin.js';
-import { Bold, Evidence, StateLozenge } from './shared.jsx';
+import { Bold, CiRows, Evidence, StateLozenge } from './shared.jsx';
 
 const table = (columns, rows) => ({
   head: { cells: columns.map((c) => ({ key: c, content: c })) },
@@ -54,8 +54,18 @@ function Panel({ data }) {
     <Stack space="space.200">
       <Inline space="space.100" alignBlock="center">
         <StateLozenge state={data.state} />
-        <Text><Bold>{data.type}</Bold> on <Bold>{data.mnemonic}</Bold> ({data.field}), {data.hits} hit(s) in {data.runsSeen} run(s)</Text>
+        <Text><Bold>{data.type}</Bold> on <Bold>{data.mnemonic}</Bold> ({data.field}), {data.hits} occurrence(s) in {data.runsSeen} run(s)</Text>
       </Inline>
+      <Text>
+        First seen {formatTime(data.firstSeenAt, context?.locale, context?.timezone)} (run {data.firstRunId}) · last seen {formatTime(data.lastSeenAt, context?.locale, context?.timezone)} (run {data.lastRunId})
+        {data.regressionCount ? ` · regressed ${data.regressionCount} time(s): ${data.regressions.map((r) => r.runId).join(', ')}` : ' · never regressed'}
+      </Text>
+      {data.ci.length > 0 && (
+        <Stack space="space.050">
+          <Heading as="h4">Found in CI</Heading>
+          <CiRows rows={data.ci} />
+        </Stack>
+      )}
       {latest ? (
         <Stack space="space.200">
           <Stack space="space.050">

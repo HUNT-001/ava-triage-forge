@@ -1,10 +1,21 @@
 // Loading and labels shared by the issue panel and the issue context.
 import React, { useEffect, useState } from 'react';
-import { Lozenge, SectionMessage, Spinner, Text } from '@forge/react';
+import { Inline, Link, Lozenge, SectionMessage, Spinner, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { STATE_LOZENGE } from '../core/panel.js';
 
 export const Bold = ({ children }) => <Text as="span" weight="bold">{children}</Text>;
+
+// CI provenance rows ({ label, text, href? }) as "Label  value" lines; a link
+// only where the report carried what the link needs.
+export function CiRows({ rows }) {
+  return rows.map((r) => (
+    <Inline key={r.label} space="space.100" spread="space-between" alignBlock="center">
+      <Text>{r.label}</Text>
+      {r.href ? <Link href={r.href} openNewTab>{r.text}</Link> : <Text>{r.text}</Text>}
+    </Inline>
+  ));
+}
 
 export function StateLozenge({ state }) {
   const s = STATE_LOZENGE[state] || { label: state, type: 'default' };

@@ -1,6 +1,7 @@
 // Writes one sign-off page per run into the space picked on the admin page.
 // Jira keeps working if Confluence is not connected or the space is gone.
 import api, { route } from '@forge/api';
+import { parseStoredCi } from './core/ci.js';
 import { pageBody, pageTitle } from './core/signoff.js';
 import * as db from './db.js';
 import * as jira from './jira.js';
@@ -42,7 +43,7 @@ export async function publishSignoff(runId, config) {
   const title = pageTitle(runId);
   const value = pageBody({
     runId, receivedAt: run.received_at, testCount: run.reports, siteUrl, tests, groups, open,
-    updatedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(), ci: parseStoredCi(run.ci_json),
   });
   const body = { representation: 'storage', value };
   const page = await existingPage(run.confluence_page_id, config.spaceId, title);

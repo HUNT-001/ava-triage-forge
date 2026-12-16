@@ -1,4 +1,5 @@
 // Plain-text answers for the Rovo actions and MCP tools. Pure; no Forge calls.
+import { ciSummary } from './ci.js';
 
 const bug = (f) => `${f.issueKey} (${f.type} on ${f.mnemonic}, ${f.state})`;
 const list = (bugs) => (bugs.length ? bugs.map(bug).join(', ') : 'none');
@@ -13,6 +14,7 @@ export function signoffText(s) {
     verdict,
     `Tests reported: ${s.testCount}. New ${c.new}, regressed ${c.regressed}, recurring ${c.recurring}, fixed ${c.fixed}.`,
     `Open bugs now: ${list(s.open)}.`,
+    ...(s.ci ? [`Built from: ${ciSummary(s.ci)}.`] : []),
   ].join('\n');
 }
 

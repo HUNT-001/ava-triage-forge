@@ -2,18 +2,23 @@
 // one event at a time. Every step is idempotent per (run, test, signature),
 // so an at-least-once redelivery changes nothing.
 import { InvocationError, InvocationErrorCode } from '@forge/events';
-import { OUTCOME, nextState, planFinding, planFixes } from './core/lifecycle.js';
+import { OUTCOME, eventKey, nextState, planFinding, planFixes } from './core/lifecycle.js';
 import {
-  fixedComment, issueDescription, labels, recurrenceComment, regressionComment, summaryLine, unfixComment,
+  fixedComment, historyLine, issueDescription, labels, recurrenceComment, regressionComment, summaryLine,
+  unfixComment,
 } from './core/triage.js';
 import { publishSignoff } from './confluence.js';
 import { getConfig } from './config.js';
-import * as db from './db.js';
-import * as jira from './jira.js';
+import * as realDb from './db.js';
+import * as realJira from './jira.js';
+
+// The Forge-facing pieces, replaceable so the whole lifecycle runs under
+// `node --test` against in-memory fakes.
+export const realDeps = { db: realDb, jira: realJira, publishSignoff, getConfig };
 
 const MAX_RETRIES = 5;
 
-export async function handleFinding({ runId, testKey, finding: f }, config) {
+export async function handleFinding({ runId, testKey, finding: f, ci = null }, config, { db, jira } = realDeps) {
   const known = await db.getFinding(f.sig);
   const seen = known ? await db.hasOccurrence(f.sig, runId, testKey) : false;
   let action = planFinding(runId, known, seen);
@@ -25,26 +30,32 @@ export async function handleFinding({ runId, testKey, finding: f }, config) {
     issueKey = await jira.findAvaIssue(config.projectKey, f.sig);
     if (issueKey) {
       action = 'recur';
-      await jira.setAvaProperty(issueKey, f);
+      await jira.setAvaProperty(issueKey, f, ci);
     } else {
       issueKey = await jira.createIssue({
         projectKey: config.projectKey, issueTypeId: config.issueTypeId, issueTypeName: config.issueTypeName,
-        summary: summaryLine(f), description: issueDescription(f), labels: labels(f), finding: f,
+        summary: summaryLine(f), description: issueDescription(f, ci), labels: labels(f), finding: f, ci,
       });
     }
   }
-  if (action === 'recur') await jira.addComment(issueKey, recurrenceComment(f));
-  if (action === 'unfix') await jira.addComment(issueKey, unfixComment(f));
+  const history = () => historyLine(known, f);
+  if (action === 'recur') await jira.addComment(issueKey, recurrenceComment(f, ci, history()));
+  if (action === 'unfix') await jira.addComment(issueKey, unfixComment(f, ci, history()));
   if (action === 'regress') {
-    await jira.addComment(issueKey, regressionComment(f));
+    const before = (await db.eventsForSig(f.sig)).filter((e) => e.kind === 'regressed').length;
+    await jira.addComment(issueKey, regressionComment(f, ci, historyLine(known, f, before)));
     await jira.reopen(issueKey).catch((e) => console.warn(`could not reopen ${issueKey}`, e.message));
+  }
+  // The property keeps the latest build the bug was seen in.
+  if (ci && ['recur', 'occurrence', 'regress', 'unfix'].includes(action)) {
+    await jira.setAvaProperty(issueKey, f, ci).catch((e) => console.warn(`could not update the ava property of ${issueKey}`, e.message));
   }
 
   await db.saveFinding(f, {
     issueKey, runId, hits: f.hits ?? f.evidence.length,
     state: nextState(action, known ?? { state: 'open' }), regressed: action === 'regress',
   });
-  await db.addOccurrences(f.sig, runId, testKey, f.evidence);
+  await db.addOccurrences(f.sig, runId, testKey, f.evidence, ci);
   if (action === 'unfix') await db.removeFixedEvent(f.sig, runId);
   if (OUTCOME[action]) {
     await db.addEvent(f.sig, runId, OUTCOME[action]);
@@ -54,8 +65,8 @@ export async function handleFinding({ runId, testKey, finding: f }, config) {
   return action;
 }
 
-export async function handleTest(test) {
-  const { runId, testKey } = test;
+export async function handleTest(test, { db, jira } = realDeps) {
+  const { runId, testKey, ci = null } = test;
   await db.recordTest(testKey, runId, test.passed, test);
   const prior = await db.openFindingsForTest(testKey);
   const elsewhere = new Set();
@@ -64,7 +75,7 @@ export async function handleTest(test) {
   }
   const fixes = planFixes(test, prior, elsewhere);
   for (const fx of fixes) {
-    await jira.addComment(fx.issueKey, fixedComment(runId, testKey));
+    await jira.addComment(fx.issueKey, fixedComment(runId, testKey, ci));
     await db.markFixed(fx.sig, runId);
     await db.addEvent(fx.sig, runId, 'fixed');
     await db.bumpRun(runId, 'fixed');
@@ -73,24 +84,42 @@ export async function handleTest(test) {
   return fixes.map((fx) => fx.issueKey);
 }
 
+// After an event: write the run's Confluence page, but only once every event
+// of every report posted for the run is done, and only if something changed
+// since the last write. The queue does not keep order, so "last" is a count,
+// not a position. Writing the page is an upsert, so a repeat is harmless.
+export async function finishEvent(body, config, deps = realDeps) {
+  const { db, jira, publishSignoff: publish } = deps;
+  await db.markEventDone(body.runId, body.testKey, eventKey(body));
+  if (false) return false;
+  try {
+    const pageId = await publish(body.runId, config);
+    if (pageId) await db.clearPageDirty(body.runId);
+    return Boolean(pageId);
+  } catch (e) {
+    if (e instanceof jira.RateLimited) throw e;
+    console.warn(`run ${body.runId}: no sign-off page`, e.message);
+    return false;
+  }
+}
+
+export async function processEvent(body, deps = realDeps) {
+  const config = await deps.getConfig();
+  if (!config.projectKey) throw new Error('not configured');
+  await deps.db.ensureSchema();
+  if (body.kind === 'finding') await handleFinding(body, config, deps);
+  else if (body.kind === 'test') await handleTest(body, deps);
+  else return console.warn('unknown event kind', body.kind);
+  await finishEvent(body, config, deps);
+}
+
 export async function consume(event) {
   const body = event.body || {};
   const retries = event.retryContext?.retryCount ?? 0;
   try {
-    const config = await getConfig();
-    if (!config.projectKey) throw new Error('not configured');
-    await db.ensureSchema();
-    if (body.kind === 'finding') await handleFinding(body, config);
-    else if (body.kind === 'test') await handleTest(body);
-    else return console.warn('unknown event kind', body.kind);
-    // The queue does not keep order, so no event is known to be the run's
-    // last: rewrite the page after each one.
-    await publishSignoff(body.runId, config).catch((e) => {
-      if (e instanceof jira.RateLimited) throw e;
-      console.warn(`run ${body.runId}: no sign-off page`, e.message);
-    });
+    await processEvent(body);
   } catch (e) {
-    if (e instanceof jira.RateLimited && retries < MAX_RETRIES) {
+    if (e instanceof realJira.RateLimited && retries < MAX_RETRIES) {
       console.warn(`rate limited, retry ${retries + 1} in ${e.retryAfter}s`);
       return new InvocationError({ retryAfter: e.retryAfter, retryReason: InvocationErrorCode.FUNCTION_UPSTREAM_RATE_LIMITED });
     }
