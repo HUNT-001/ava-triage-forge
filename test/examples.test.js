@@ -16,10 +16,25 @@ for (const file of ['bitbucket-pipelines.yml', 'ava-github-action.yml']) {
   });
 }
 
-test('the Bitbucket example carries exactly the script the admin page shows', () => {
+// The one line below is the single intentional difference between BITBUCKET_SCRIPT
+// (src/core/admin.js, owned by another session right now -- not edited here) and the
+// example file: the find is scoped to $AVA_REPORT_DIR (default ".", so unset it behaves
+// exactly as before) instead of always searching the whole repo from "." literally.
+// When admin.js is updated to match, this carve-out, and OLD_FIND/NEW_FIND, should go.
+const SCOPED = new Map([
+  ['find . -name \'bug_report*.json\' -not -path \'./.git/*\' -not -path \'./node_modules/*\' | sort > "$LIST"',
+    'find "$AVA_REPORT_DIR" -name \'bug_report*.json\' -not -path \'./.git/*\' -not -path \'./node_modules/*\' | sort > "$LIST"'],
+  ['[ -s "$LIST" ] || { echo "no bug_report*.json found, nothing to send" >&2; status FAILED "No AVA report found"; exit 1; }',
+    '[ -s "$LIST" ] || { echo "no bug_report*.json found under $AVA_REPORT_DIR, nothing to send" >&2; status FAILED "No AVA report found"; exit 1; }'],
+]);
+
+test('the Bitbucket example carries the script the admin page shows, scoped to AVA_REPORT_DIR', () => {
   const yml = read('bitbucket-pipelines.yml');
+  for (const old of SCOPED.keys()) {
+    assert.ok(BITBUCKET_SCRIPT.includes(old), `admin.js no longer has this line; update the carve-out above: ${old.slice(0, 60)}`);
+  }
   for (const line of BITBUCKET_SCRIPT.split('\n').filter(Boolean)) {
-    assert.ok(yml.includes(line), `missing: ${line.slice(0, 60)}`);
+    assert.ok(yml.includes(SCOPED.get(line) ?? line), `missing: ${line.slice(0, 60)}`);
   }
 });
 
@@ -35,6 +50,24 @@ test('the Bitbucket example uses the documented variables and keeps its promises
   // A status problem is a warning; a post problem exits 1.
   assert.match(yml, /\|\| echo "warning: could not set the AVA Triage commit status"/);
   assert.match(yml, /status FAILED "Could not send the AVA reports to Jira"\n\s+exit 1/);
+  // AVA_REPORT_DIR defaults to "." (unchanged behaviour: search the whole repo) and a
+  // missing directory fails clearly instead of silently sending nothing or someone
+  // else's bug_report*.json fixtures.
+  assert.match(yml, /AVA_REPORT_DIR="\$\{AVA_REPORT_DIR:-\.\}"/);
+  assert.match(yml, /does not exist/);
+});
+
+test('every bash <<\'TAG\' block in the Bitbucket example is syntactically valid', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const yml = read('bitbucket-pipelines.yml');
+  const blocks = [...yml.matchAll(/bash <<'(\w+)'\n([\s\S]*?)\n            \1\n/g)];
+  assert.ok(blocks.length >= 2, 'expected at least the AVA_POST and AVA_FEEDBACK blocks');
+  for (const [, tag, body] of blocks) {
+    const script = body.split('\n').map((l) => l.replace(/^ {12}/, '')).join('\n');
+    const r = spawnSync('bash', ['-n'], { input: script, encoding: 'utf8' });
+    if (r.error) return; // no bash on this machine
+    assert.equal(r.status, 0, `${tag}: ${r.stderr}`);
+  }
 });
 
 test('the GitHub example reads the token from secrets and fails on a failed post', () => {
