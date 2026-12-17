@@ -89,11 +89,8 @@ definitions:
             if [ "$NEW" = 0 ] && [ "$REG" = 0 ]; then STATE=SUCCESSFUL; else STATE=FAILED; fi
             bb -X POST "$API/commit/$BITBUCKET_COMMIT/statuses/build" -d "$(jq -cn --arg state "$STATE" --arg description "$SUMMARY" --arg url "https://bitbucket.org/$REPO/commits/$BITBUCKET_COMMIT" '{key: "ava-triage", name: "AVA triage", state: $state, description: $description, url: $url}')" >/dev/null
             if [ -n "${BITBUCKET_PR_ID:-}" ]; then
-              COMMENT=$(jq -cn --arg raw "**AVA triage results** (run $RUN_ID, commit ${BITBUCKET_COMMIT:0:8})"$'
-
-'"$SUMMARY"$'
-
-'"Issues: ${KEYS:-none}" '{content: {raw: $raw}}')
+              RAW=$(printf '**AVA triage results** (run %s, commit %s)\n\n%s\n\nIssues: %s' "$RUN_ID" "${BITBUCKET_COMMIT:0:8}" "$SUMMARY" "${KEYS:-none}")
+              COMMENT=$(jq -cn --arg raw "$RAW" '{content: {raw: $raw}}')
               COMMENTS="$API/pullrequests/$BITBUCKET_PR_ID/comments"
               # One comment, updated on re-runs. Only the first 100 comments are searched.
               ID=$(bb "$COMMENTS?pagelen=100" | jq -r '[.values[] | select(.deleted == false and (.content.raw | startswith("**AVA triage results**")))] | first | .id // empty')

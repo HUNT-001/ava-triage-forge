@@ -1,9 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { parse as parseYaml } from 'yaml';
 import { BITBUCKET_SCRIPT } from '../src/core/admin.js';
 
 const read = (n) => readFileSync(new URL(`../examples/${n}`, import.meta.url), 'utf8');
+
+// A `|` block scalar is indent-sensitive: a line inside one that lands at or
+// left of the block's own indent silently ends it early, so a shell snippet
+// with an embedded blank line at column 0 can look fine to `bash -n` (which
+// only ever sees the extracted text) while being invalid YAML. Catches that.
+for (const file of ['bitbucket-pipelines.yml', 'ava-github-action.yml']) {
+  test(`${file} parses as YAML`, () => {
+    assert.doesNotThrow(() => parseYaml(read(file)));
+  });
+}
 
 test('the Bitbucket example carries exactly the script the admin page shows', () => {
   const yml = read('bitbucket-pipelines.yml');
