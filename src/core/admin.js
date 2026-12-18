@@ -26,15 +26,17 @@ export const BITBUCKET_SCRIPT = String.raw`set -euo pipefail
 for tool in curl jq; do command -v "$tool" >/dev/null || { echo "$tool is required in the build image" >&2; exit 1; }; done
 RUN_ID="bb-\${BITBUCKET_BUILD_NUMBER:?this is not a Bitbucket Pipelines build}"
 REPO="\${BITBUCKET_REPO_FULL_NAME:-}"
+AVA_REPORT_DIR="\${AVA_REPORT_DIR:-.}"
 CI=$(jq -cn --arg provider bitbucket --arg workspace "\${BITBUCKET_WORKSPACE:-}" --arg repo_full_name "$REPO" --arg commit "\${BITBUCKET_COMMIT:-}" --arg branch "\${BITBUCKET_BRANCH:-}" --arg pr_id "\${BITBUCKET_PR_ID:-}" --arg pipeline_uuid "\${BITBUCKET_PIPELINE_UUID:-}" --arg build_number "$BITBUCKET_BUILD_NUMBER" '$ARGS.named | with_entries(select(.value != ""))')
 status() {
   [ -n "\${BITBUCKET_STATUS_TOKEN:-}" ] && [ -n "$REPO" ] && [ -n "\${BITBUCKET_COMMIT:-}" ] || return 0
   curl -sS --fail-with-body -X POST "https://api.bitbucket.org/2.0/repositories/$REPO/commit/$BITBUCKET_COMMIT/statuses/build" -H "Authorization: Bearer $BITBUCKET_STATUS_TOKEN" -H "Content-Type: application/json" -d "$(jq -cn --arg state "$1" --arg description "$2" --arg url "https://bitbucket.org/$REPO/commits/$BITBUCKET_COMMIT" '{key: "ava-triage", name: "AVA Triage", state: $state, description: $description, url: $url}')" >/dev/null || echo "warning: could not set the AVA Triage commit status" >&2
   return 0
 }
+[ -d "$AVA_REPORT_DIR" ] || { echo "AVA_REPORT_DIR ($AVA_REPORT_DIR) does not exist" >&2; status FAILED "No AVA report found"; exit 1; }
 LIST=$(mktemp)
-find . -name 'bug_report*.json' -not -path './.git/*' -not -path './node_modules/*' | sort > "$LIST"
-[ -s "$LIST" ] || { echo "no bug_report*.json found, nothing to send" >&2; status FAILED "No AVA report found"; exit 1; }
+find "$AVA_REPORT_DIR" -name 'bug_report*.json' -not -path './.git/*' -not -path './node_modules/*' | sort > "$LIST"
+[ -s "$LIST" ] || { echo "no bug_report*.json found under $AVA_REPORT_DIR, nothing to send" >&2; status FAILED "No AVA report found"; exit 1; }
 sent=0
 while IFS= read -r report; do
   body=$(mktemp)

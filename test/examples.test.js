@@ -16,25 +16,10 @@ for (const file of ['bitbucket-pipelines.yml', 'ava-github-action.yml']) {
   });
 }
 
-// The one line below is the single intentional difference between BITBUCKET_SCRIPT
-// (src/core/admin.js, owned by another session right now -- not edited here) and the
-// example file: the find is scoped to $AVA_REPORT_DIR (default ".", so unset it behaves
-// exactly as before) instead of always searching the whole repo from "." literally.
-// When admin.js is updated to match, this carve-out, and OLD_FIND/NEW_FIND, should go.
-const SCOPED = new Map([
-  ['find . -name \'bug_report*.json\' -not -path \'./.git/*\' -not -path \'./node_modules/*\' | sort > "$LIST"',
-    'find "$AVA_REPORT_DIR" -name \'bug_report*.json\' -not -path \'./.git/*\' -not -path \'./node_modules/*\' | sort > "$LIST"'],
-  ['[ -s "$LIST" ] || { echo "no bug_report*.json found, nothing to send" >&2; status FAILED "No AVA report found"; exit 1; }',
-    '[ -s "$LIST" ] || { echo "no bug_report*.json found under $AVA_REPORT_DIR, nothing to send" >&2; status FAILED "No AVA report found"; exit 1; }'],
-]);
-
-test('the Bitbucket example carries the script the admin page shows, scoped to AVA_REPORT_DIR', () => {
+test('the Bitbucket example carries the script the admin page shows', () => {
   const yml = read('bitbucket-pipelines.yml');
-  for (const old of SCOPED.keys()) {
-    assert.ok(BITBUCKET_SCRIPT.includes(old), `admin.js no longer has this line; update the carve-out above: ${old.slice(0, 60)}`);
-  }
   for (const line of BITBUCKET_SCRIPT.split('\n').filter(Boolean)) {
-    assert.ok(yml.includes(SCOPED.get(line) ?? line), `missing: ${line.slice(0, 60)}`);
+    assert.ok(yml.includes(line), `missing: ${line.slice(0, 60)}`);
   }
 });
 
