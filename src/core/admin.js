@@ -154,3 +154,42 @@ export const withProgress = (runs, pendingByRun = {}, opts = {}) => runs.map((r)
 }));
 
 export const shouldPoll = (runs = [], polls = 0) => polls < MAX_POLLS && runs.some((r) => r.inFlight);
+
+// The overview at the top of the admin page: how many bugs are open, regressed
+// and fixed, the sign-off verdict, and what each recent run found. Pure.
+export const countStates = (findings = []) => {
+  const n = { open: 0, regressed: 0, fixed: 0 };
+  for (const f of findings) if (f.state in n) n[f.state] += 1;
+  return n;
+};
+
+export const TREND_KINDS = ['New', 'Recurring', 'Regressed', 'Fixed'];
+export const TREND_RUNS = 8;
+
+export function overview(runs = [], states = {}) {
+  const open = Number(states.open) || 0;
+  const regressed = Number(states.regressed) || 0;
+  const fixed = Number(states.fixed) || 0;
+  const stored = open + regressed + fixed;
+  // Newest first in, oldest first out, and never a run that is still counting.
+  const done = runs.filter((r) => !r.inFlight).slice(0, TREND_RUNS).reverse();
+  const trend = done.flatMap((r, i) => {
+    const n = [r.new_count, r.recurring_count, r.regressed_count, r.fixed_count];
+    return TREND_KINDS.map((kind, k) => ({ run: `#${i + 1}`, kind, value: Number(n[k]) || 0 }));
+  });
+  const split = [
+    { type: 'open', label: 'Open', value: open },
+    { type: 'regressed', label: 'Regressed', value: regressed },
+    { type: 'fixed', label: 'Fixed', value: fixed },
+  ].filter((d) => d.value > 0);
+  return {
+    stored,
+    open: open + regressed,
+    regressed,
+    fixed,
+    verdict: stored === 0 ? 'none' : open + regressed > 0 ? 'blocked' : 'clear',
+    lastStatus: runs[0]?.status ?? null,
+    trend: done.length ? trend : [],
+    split,
+  };
+}

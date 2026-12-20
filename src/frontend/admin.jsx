@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, CodeBlock, DynamicTable, Heading, Inline, Label, Link, Lozenge, SectionMessage, Select, Spinner, Stack,
-  Tab, TabList, TabPanel, Tabs, Text, useProductContext,
+  Box, Button, CodeBlock, DonutChart, DynamicTable, Heading, Inline, Label, Link, Lozenge, SectionMessage, Select, Spinner, Stack,
+  StackBarChart, Tab, TabList, TabPanel, Tabs, Text, useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { STORY_STEPS, nextStep } from '../core/story.js';
-import { POLL_MS, checklist, formatTime, issueSearchPath, sendSnippets, shouldPoll } from '../core/admin.js';
+import { POLL_MS, checklist, formatTime, issueSearchPath, overview, sendSnippets, shouldPoll } from '../core/admin.js';
 
 const projectOption = (p) => ({ label: `${p.name} (${p.key})`, value: p.key });
 const spaceOption = (s) => ({ label: `${s.name} (${s.key})`, value: s.id, space: s });
@@ -52,6 +52,62 @@ function RunIssues({ keys }) {
         <Link href={issueSearchPath(keys)} openNewTab>{`all ${keys.length}`}</Link>
       )}
     </Inline>
+  );
+}
+
+const TREND_COLORS = [
+  { key: 'New', value: '#1D7AFC' }, { key: 'Recurring', value: '#F5A623' },
+  { key: 'Regressed', value: '#C9372C' }, { key: 'Fixed', value: '#22A06B' },
+];
+const SPLIT_COLORS = [
+  { key: 'open', value: '#F5A623' }, { key: 'regressed', value: '#C9372C' }, { key: 'fixed', value: '#22A06B' },
+];
+const VERDICT = {
+  blocked: { appearance: 'removed', text: 'Sign-off blocked' },
+  clear: { appearance: 'success', text: 'Clear to sign off' },
+  none: { appearance: 'default', text: 'No bugs stored yet' },
+};
+
+// Where things stand, at a glance: bug counts, the sign-off verdict, and what
+// each recent run found.
+function Overview({ runs, states }) {
+  const o = overview(runs, states);
+  if (!runs.length) return null;
+  const v = VERDICT[o.verdict];
+  return (
+    <Section title="Overview">
+      <Inline space="space.200" alignBlock="center" shouldWrap>
+        <Lozenge appearance={v.appearance} isBold>{v.text}</Lozenge>
+        <Text>{`Open bugs: ${o.open}`}</Text>
+        <Text>{`Regressed: ${o.regressed}`}</Text>
+        <Text>{`Fixed: ${o.fixed}`}</Text>
+        {o.lastStatus && <Text>Latest run: <Lozenge appearance={RUN_STATUS[o.lastStatus] || 'default'}>{o.lastStatus}</Lozenge></Text>}
+      </Inline>
+      {o.trend.length > 0 && (
+        <StackBarChart
+          title="Bugs per run, oldest to newest"
+          data={o.trend}
+          xAccessor="run"
+          yAccessor="value"
+          colorAccessor="kind"
+          colorPalette={TREND_COLORS}
+          height={260}
+          hideMenu
+        />
+      )}
+      {o.split.length > 0 && (
+        <DonutChart
+          title="Bugs by state"
+          data={o.split}
+          colorAccessor="type"
+          labelAccessor="label"
+          valueAccessor="value"
+          colorPalette={SPLIT_COLORS}
+          height={240}
+          hideMenu
+        />
+      )}
+    </Section>
   );
 }
 
@@ -277,6 +333,8 @@ function App() {
       )}
 
       <Checklist items={checklist(state || {})} />
+
+      <Overview runs={state?.runs || []} states={state?.states || {}} />
 
       <Section title="1. Jira project">
         <Label labelFor="project">Project for AVA bugs</Label>

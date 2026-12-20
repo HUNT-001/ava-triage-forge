@@ -68,3 +68,28 @@ test('polling stops when nothing is in flight or after the cap', () => {
   assert.equal(shouldPoll([], 0), false);
   assert.equal(shouldPoll([{ inFlight: true }], MAX_POLLS), false);
 });
+
+test('the overview counts open, regressed and fixed bugs and gives the verdict', async () => {
+  const { countStates, overview } = await import('../src/core/admin.js');
+  const states = countStates([{ state: 'open' }, { state: 'regressed' }, { state: 'fixed' }, { state: 'fixed' }, { state: 'odd' }]);
+  assert.deepEqual(states, { open: 1, regressed: 1, fixed: 2 });
+  const o = overview([], states);
+  assert.deepEqual([o.open, o.regressed, o.fixed, o.verdict], [2, 1, 2, 'blocked']);
+  assert.equal(overview([], { fixed: 3 }).verdict, 'clear');
+  assert.equal(overview([], {}).verdict, 'none');
+  assert.deepEqual(o.split.map((d) => d.type), ['open', 'regressed', 'fixed']);
+});
+
+test('the trend runs oldest first, skips runs still counting and has unique labels', async () => {
+  const { overview } = await import('../src/core/admin.js');
+  const run = (id, n, r, f, extra = {}) => ({ run_id: id, status: 'failed', new_count: n, recurring_count: 0, regressed_count: r, fixed_count: f, ...extra });
+  const runs = [run('c', 0, 0, 0, { inFlight: true }), run('b', 0, 4, 0), run('a', 4, 0, 0)];
+  const o = overview(runs, { open: 4 });
+  assert.equal(o.trend.length, 8, 'two finished runs, four kinds each');
+  assert.deepEqual(o.trend.slice(0, 4).map((d) => [d.run, d.kind, d.value]), [['#1', 'New', 4], ['#1', 'Recurring', 0], ['#1', 'Regressed', 0], ['#1', 'Fixed', 0]]);
+  assert.equal(o.trend[6].value, 4, 'the newer run regressed 4');
+  assert.equal(new Set(o.trend.map((d) => `${d.run}|${d.kind}`)).size, 8);
+  assert.deepEqual(overview([run('x', 1, 0, 0, { inFlight: true })], {}).trend, []);
+  const many = Array.from({ length: 12 }, (_, i) => run(`r${i}`, 1, 0, 0));
+  assert.equal(overview(many, {}).trend.length, 8 * 4);
+});

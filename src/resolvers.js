@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { webTrigger } from '@forge/api';
 import { getConfig, rotateToken, saveConfig, tokenMeta } from './config.js';
-import { withProgress } from './core/admin.js';
+import { countStates, withProgress } from './core/admin.js';
 import { nextStep, storyReports, storyRunId } from './core/story.js';
 import { TriageError } from './core/triage.js';
 import * as db from './db.js';
@@ -26,6 +26,7 @@ resolver.define('getState', async () => {
     getConfig(), tokenMeta(), webTrigger.getUrl('ava-ingest'), jira.listSpaces(),
   ]);
   let runs = [];
+  let states = countStates();
   try {
     await db.ensureSchema();
     runs = await db.recentRuns(10);
@@ -36,10 +37,11 @@ resolver.define('getState', async () => {
       runs.slice(0, 3).map(async (r) => [r.run_id, await db.pendingTests(r.run_id)]),
     ));
     runs = withProgress(runs, pending, { spaceConfigured: Boolean(config.spaceId) });
+    states = countStates(await db.allFindings());
   } catch (e) {
     console.warn('could not read runs', e.message);
   }
-  return { config, token: token || null, url, spaces, runs };
+  return { config, token: token || null, url, spaces, runs, states };
 });
 
 resolver.define('searchProjects', async ({ payload }) => {

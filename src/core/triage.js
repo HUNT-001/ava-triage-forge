@@ -216,7 +216,7 @@ export function fixedComment(runId, testKey, ci = null) {
     content: compact([
       para(text(`Fixed in run ${runId}.`, [{ type: 'strong' }]),
         text(' The test that showed this bug ('), text(testKey, [{ type: 'code' }]),
-        text(') ran to the end without it, and no other test still shows it. If it comes back, this issue reopens.')),
+        text(') ran to the end without it, and no other test still shows it. If it comes back, AVA records the regression here and reopens the issue if it was closed.')),
       ciParagraph(ci),
     ]),
   };
