@@ -278,3 +278,64 @@ export function gateStages(runCount, o) {
     status: done[i] ? 'visited' : i === current ? 'current' : 'unvisited',
   }));
 }
+
+// What de-duplication saved: stored mismatch occurrences against the Jira issues
+// they became. Both numbers are counts of what is stored, nothing is estimated.
+export function impact({ occurrences = 0, tests = 0 } = {}, issues = 0) {
+  const occ = Math.max(0, Number(occurrences) || 0);
+  const bugs = Math.max(0, Number(issues) || 0);
+  return {
+    occurrences: occ,
+    tests: Math.max(0, Number(tests) || 0),
+    issues: bugs,
+    avoided: Math.max(0, occ - bugs),
+    perIssue: bugs ? Math.round((occ / bugs) * 10) / 10 : 0,
+  };
+}
+
+// The life of one bug as readable steps, oldest first.
+const EVENT_LABEL = { new: 'Detected', recurring: 'Seen again', regressed: 'Regressed', fixed: 'Fixed' };
+export const lifecycle = (events = []) => [...events]
+  .sort((a, b) => String(a.at).localeCompare(String(b.at)))
+  .map((e) => ({ kind: e.kind in EVENT_LABEL ? e.kind : 'new', label: EVENT_LABEL[e.kind] || String(e.kind), runId: e.runId, at: e.at }));
+
+// The core's functional units, for the dashboard's 3D floorplan. A bug is placed on
+// the unit that executes its instruction; this is a reading of the instruction and the
+// mismatch type, not something the report states.
+export const UNITS = [
+  { id: 'fetch', label: 'Fetch' },
+  { id: 'decode', label: 'Decode' },
+  { id: 'alu', label: 'ALU' },
+  { id: 'muldiv', label: 'MUL / DIV' },
+  { id: 'branch', label: 'Branch' },
+  { id: 'lsu', label: 'Load / Store' },
+  { id: 'csr', label: 'CSR / Trap' },
+  { id: 'regfile', label: 'Register file' },
+];
+const MULDIV = /^(mul|mulh|mulhsu|mulhu|div|divu|rem|remu)w?$/;
+const LSU = /^(l[bhwd]u?|s[bhwd]|lr\.[wd]|sc\.[wd]|amo[a-z]+\.[wd]|fl[wd]|fs[wd])$/;
+const BRANCH = /^(beq|bne|blt|bge|bltu|bgeu|jal|jalr|c\.(j|jal|jr|jalr|beqz|bnez))$/;
+const CSR = /^(csr[a-z]+|ecall|ebreak|mret|sret|wfi)$/;
+
+export function unitOf({ mnemonic = '', type = '' } = {}) {
+  const m = String(mnemonic).toLowerCase();
+  const t = String(type).toUpperCase();
+  if (t.includes('TRAP') || CSR.test(m)) return 'csr';
+  if (t.includes('MEM') || LSU.test(m)) return 'lsu';
+  if (MULDIV.test(m)) return 'muldiv';
+  if (BRANCH.test(m)) return 'branch';
+  return 'alu';
+}
+
+// Per unit: its bugs, counts by state and the worst state ('none' when it has none).
+export function unitStats(bugs = []) {
+  const known = bugs.filter((b) => b.state in STATE_ORDER);
+  return UNITS.map((u) => {
+    const mine = known.filter((b) => unitOf(b) === u.id)
+      .sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || String(a.key).localeCompare(String(b.key), 'en', { numeric: true }));
+    const counts = { regressed: 0, open: 0, fixed: 0 };
+    for (const b of mine) counts[b.state] += 1;
+    const worst = counts.regressed ? 'regressed' : counts.open ? 'open' : counts.fixed ? 'fixed' : 'none';
+    return { ...u, bugs: mine, counts, total: mine.length, worst };
+  });
+}

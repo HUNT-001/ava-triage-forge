@@ -155,3 +155,55 @@ test('gate stages: the first unfinished stage is current, the rest not reached',
   assert.equal(mid.percentageComplete, 50);
   assert.equal(mid.label, 'Bugs fixed (1/2)');
 });
+
+test('impact: occurrences stored against the issues they became', async () => {
+  const { impact } = await import('../src/core/admin.js');
+  assert.deepEqual(impact({ occurrences: 12, tests: 4 }, 4), { occurrences: 12, tests: 4, issues: 4, avoided: 8, perIssue: 3 });
+  assert.deepEqual(impact({ occurrences: 0 }, 0), { occurrences: 0, tests: 0, issues: 0, avoided: 0, perIssue: 0 });
+  assert.equal(impact({ occurrences: 2 }, 5).avoided, 0);
+  assert.equal(impact({ occurrences: 7 }, 3).perIssue, 2.3);
+  assert.equal(impact(undefined, undefined).issues, 0);
+});
+
+test('lifecycle: events oldest first with readable labels', async () => {
+  const { lifecycle } = await import('../src/core/admin.js');
+  const t = lifecycle([
+    { kind: 'regressed', runId: 'r3', at: '2026-12-03T00:00:00Z' },
+    { kind: 'new', runId: 'r1', at: '2026-12-01T00:00:00Z' },
+    { kind: 'fixed', runId: 'r2', at: '2026-12-02T00:00:00Z' },
+  ]);
+  assert.deepEqual(t.map((e) => e.label), ['Detected', 'Fixed', 'Regressed']);
+  assert.deepEqual(t.map((e) => e.runId), ['r1', 'r2', 'r3']);
+});
+
+test('unitOf puts a bug on the unit that runs its instruction', async () => {
+  const { unitOf } = await import('../src/core/admin.js');
+  assert.equal(unitOf({ mnemonic: 'mul', type: 'REGMISMATCH' }), 'muldiv');
+  assert.equal(unitOf({ mnemonic: 'mulh', type: 'REGMISMATCH' }), 'muldiv');
+  assert.equal(unitOf({ mnemonic: 'remu', type: 'REGMISMATCH' }), 'muldiv');
+  assert.equal(unitOf({ mnemonic: 'sw', type: 'MEMMISMATCH' }), 'lsu');
+  assert.equal(unitOf({ mnemonic: 'lbu', type: 'REGMISMATCH' }), 'lsu');
+  assert.equal(unitOf({ mnemonic: 'addi', type: 'TRAPMISMATCH' }), 'csr');
+  assert.equal(unitOf({ mnemonic: 'ecall', type: 'REGMISMATCH' }), 'csr');
+  assert.equal(unitOf({ mnemonic: 'bne', type: 'PCMISMATCH' }), 'branch');
+  assert.equal(unitOf({ mnemonic: 'add', type: 'REGMISMATCH' }), 'alu');
+  assert.equal(unitOf({}), 'alu');
+});
+
+test('unitStats: every unit is listed, bugs sorted worst first, empty units say none', async () => {
+  const { unitStats, UNITS } = await import('../src/core/admin.js');
+  const bugs = [
+    { key: 'AVA-9', mnemonic: 'mul', type: 'REGMISMATCH', state: 'fixed' },
+    { key: 'AVA-11', mnemonic: 'mulh', type: 'REGMISMATCH', state: 'regressed' },
+    { key: 'AVA-8', mnemonic: 'sw', type: 'MEMMISMATCH', state: 'open' },
+    { key: 'AVA-1', mnemonic: 'sw', type: 'MEMMISMATCH', state: 'junk' },
+  ];
+  const u = Object.fromEntries(unitStats(bugs).map((x) => [x.id, x]));
+  assert.equal(Object.keys(u).length, UNITS.length);
+  assert.deepEqual(u.muldiv.bugs.map((b) => b.key), ['AVA-11', 'AVA-9']);
+  assert.equal(u.muldiv.worst, 'regressed');
+  assert.deepEqual(u.muldiv.counts, { regressed: 1, open: 0, fixed: 1 });
+  assert.equal(u.lsu.total, 1);
+  assert.equal(u.lsu.worst, 'open');
+  assert.equal(u.regfile.worst, 'none');
+});

@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { webTrigger } from '@forge/api';
 import { getConfig, rotateToken, saveConfig, tokenMeta } from './config.js';
-import { countStates, withProgress } from './core/admin.js';
+import { countStates, impact, withProgress } from './core/admin.js';
 import { nextStep, storyReports, storyRunId } from './core/story.js';
 import { TriageError } from './core/triage.js';
 import * as db from './db.js';
@@ -25,6 +25,7 @@ async function loadOverview(config) {
   let runs = [];
   let states = countStates();
   let bugs = [];
+  let totals = { occurrences: 0, tests: 0 };
   try {
     await db.ensureSchema();
     runs = await db.recentRuns(10);
@@ -37,11 +38,12 @@ async function loadOverview(config) {
     runs = withProgress(runs, pending, { spaceConfigured: Boolean(config.spaceId) });
     const found = await db.allFindings();
     states = countStates(found);
-    bugs = found.map((f) => ({ key: f.issueKey, type: f.type, mnemonic: f.mnemonic, state: f.state, hits: f.hits }));
+    totals = await db.occurrenceTotals();
+    bugs = found.map((f) => ({ sig: f.sig, key: f.issueKey, type: f.type, mnemonic: f.mnemonic, state: f.state, hits: f.hits }));
   } catch (e) {
     console.warn('could not read runs', e.message);
   }
-  return { runs, states, bugs };
+  return { runs, states, bugs, impact: impact(totals, bugs.length) };
 }
 
 resolver.define('getState', async () => {
@@ -57,6 +59,17 @@ resolver.define('getState', async () => {
 resolver.define('getOverview', async () => {
   await requireAdmin();
   return loadOverview(await getConfig());
+});
+
+// Everything stored about one bug, for the dashboard's detail panel.
+resolver.define('getBugDetail', async ({ payload }) => {
+  await requireAdmin();
+  const sig = String(payload?.sig ?? '');
+  if (!/^[0-9a-f]{12}$/.test(sig)) throw new Error('Unknown bug.');
+  const finding = await db.getFinding(sig);
+  if (!finding) throw new Error('Unknown bug.');
+  const [events, occurrences, span] = await Promise.all([db.eventsForSig(sig), db.recentOccurrences(sig, 3), db.occurrenceSpan(sig)]);
+  return { finding, events, occurrences, span };
 });
 
 resolver.define('searchProjects', async ({ payload }) => {

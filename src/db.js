@@ -323,6 +323,12 @@ export async function occurrenceSpan(sig) {
   return { firstSeen: r?.first_seen ?? null, lastSeen: r?.last_seen ?? null, runs: Number(r?.runs ?? 0) };
 }
 
+// How many mismatch occurrences are stored, and from how many different tests.
+export async function occurrenceTotals() {
+  const [r] = await q('SELECT COUNT(*) AS n, COUNT(DISTINCT test_key) AS tests FROM occurrences');
+  return { occurrences: Number(r?.n ?? 0), tests: Number(r?.tests ?? 0) };
+}
+
 export async function seenRuns(sig) {
   const rows = await q(`SELECT run_id, MIN(seen_at) AS at, COUNT(*) AS n FROM occurrences WHERE sig = ?
     GROUP BY run_id ORDER BY at DESC LIMIT 50`, sig);
