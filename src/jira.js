@@ -148,3 +148,20 @@ export async function listSpaces() {
     return { available: false, reason: e.message };
   }
 }
+
+// ---- the write tool ------------------------------------------------------------
+// Links run as the invoking user, so Jira's own link permission applies.
+export async function linkIssues(a, b, comment) {
+  const as = api.asUser();
+  const have = await call(route`/rest/api/3/issue/${a}?fields=issuelinks`, {}, as);
+  const linked = (have?.fields?.issuelinks || []).some((l) => l.inwardIssue?.key === b || l.outwardIssue?.key === b);
+  if (linked) return { created: false };
+  const types = (await call(route`/rest/api/3/issueLinkType`, {}, as))?.issueLinkTypes || [];
+  const type = types.find((t) => t.name === 'Relates') || types[0];
+  if (!type) throw new Error('This site has no issue link types.');
+  await call(route`/rest/api/3/issueLink`, {
+    method: 'POST',
+    body: JSON.stringify({ type: { name: type.name }, inwardIssue: { key: a }, outwardIssue: { key: b }, comment: { body: comment } }),
+  }, as);
+  return { created: true };
+}

@@ -22,6 +22,12 @@ fixed and came back).
 | What did run X find? | `ava-run-summary` | runId |
 | Can we sign off? What is blocking? | `ava-signoff-status` | runId, or nothing for the latest run |
 | What regressed? | `ava-regressions` | runId, or nothing for all recent ones |
+| Link these two bugs (changes Jira) | `ava-link-related-bugs` | issueKey, relatedKey, reason |
+
+`ava-link-related-bugs` is the only tool that writes. Call it only when the user
+asks to link bugs or agrees to your suggestion, give a short reason from the
+evidence, and tell them exactly which two issues you linked. It works only on
+bugs AVA Triage created and only if the user may link issues in Jira.
 
 Call a tool before answering. Never invent register values, program counters,
 issue keys or run ids. If a tool says it has no data or no access, say that.

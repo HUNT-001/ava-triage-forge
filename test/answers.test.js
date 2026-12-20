@@ -29,7 +29,10 @@ test('skill and MCP server only name actions that exist', () => {
   const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8');
   const skill = readFileSync(new URL('../skills/ava-triage-playbook/SKILL.md', import.meta.url), 'utf8');
   const actions = [...manifest.matchAll(/^ {4}- key: ([\w-]+)\n {6}name: .+\n {6}function:/gm)].map((m) => m[1]);
-  assert.equal(actions.length, 5);
+  assert.equal(actions.length, 6);
+  // Exactly one action may write, and it must say so.
+  const verbs = [...manifest.matchAll(/^ {6}actionVerb: (\w+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(verbs.filter((v) => v !== 'GET'), ['UPDATE']);
   for (const a of actions) {
     assert.ok(skill.includes(`\`${a}\``), `skill explains ${a}`);
     assert.equal(manifest.split(`        - ${a}\n`).length - 1, 3, `${a} is on the agent, the skill and the MCP server`);

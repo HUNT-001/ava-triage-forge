@@ -121,7 +121,10 @@ modules:
         and concrete. If an action says it has no data, say so instead of
         guessing. When asked whether a run can be signed off or what is blocking
         it, call ava-signoff-status. When asked what regressed, call
-        ava-regressions.
+        ava-regressions. Only when the user asks you to link bugs, or agrees to
+        your suggestion to link them, call ava-link-related-bugs with a short
+        reason taken from the evidence, then say exactly which two bugs you
+        linked. Never link without that go-ahead.
       conversationStarters:
         - What is wrong in this issue and how do I reproduce it?
         - Which other bugs probably share a root cause with this one?
@@ -133,6 +136,7 @@ modules:
         - ava-run-summary
         - ava-signoff-status
         - ava-regressions
+        - ava-link-related-bugs
       skills:
         - ava-triage-skill
 
@@ -148,6 +152,7 @@ modules:
         - ava-run-summary
         - ava-signoff-status
         - ava-regressions
+        - ava-link-related-bugs
 
   # The same actions as MCP tools for Rovo Studio and external clients.
   rovo:mcp:
@@ -159,6 +164,7 @@ modules:
         - ava-run-summary
         - ava-signoff-status
         - ava-regressions
+        - ava-link-related-bugs
 
   action:
     - key: get-ava-bug
@@ -226,6 +232,31 @@ modules:
           type: string
           required: false
           description: Only regressions from this run. Leave empty for all recent ones.
+    - key: ava-link-related-bugs
+      name: Link related AVA bugs
+      function: link-related-fn
+      actionVerb: UPDATE
+      description: >
+        Writes to Jira: links two AVA bugs as related (a Jira "Relates" link)
+        and records the reason as a comment. Only for bugs created by AVA
+        Triage, and only when the user can link issues. Use it after
+        find-similar-ava-bugs, and say what you linked.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The first AVA bug, for example AVA-1.
+        relatedKey:
+          title: Related issue key
+          type: string
+          required: true
+          description: The AVA bug to link it to, for example AVA-2.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: Why they are related, in a few words, for example same write-back path.
 
   function:
     - key: ingest-fn
@@ -253,6 +284,8 @@ modules:
       handler: index.avaSignoffStatus
     - key: regressions-fn
       handler: index.avaRegressions
+    - key: link-related-fn
+      handler: index.linkRelatedAvaBugs
 
 app:
   id: ari:cloud:ecosystem::app/e523e228-b4b1-47e3-ac50-8cc4b08c5cd9

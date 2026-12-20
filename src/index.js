@@ -3,6 +3,7 @@
 import { checkToken, getConfig } from './config.js';
 import { regressionsText, signoffText } from './core/answers.js';
 import { handleIngest } from './core/http.js';
+import { linkBugs } from './core/link.js';
 import { RUN_ID_RE, evidenceText } from './core/triage.js';
 import * as db from './db.js';
 import * as jira from './jira.js';
@@ -120,3 +121,10 @@ export async function avaRegressions(payload) {
   await db.ensureSchema();
   return regressionsText(await db.regressions(runId), runId);
 }
+
+// The only action that writes: link two AVA bugs as related. Runs as the user.
+export const linkRelatedAvaBugs = (payload) => linkBugs(payload, {
+  canSee: jira.userCanSee,
+  finding: async (key) => { await db.ensureSchema(); return db.findingForIssue(key); },
+  link: jira.linkIssues,
+});
