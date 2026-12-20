@@ -193,3 +193,53 @@ export function overview(runs = [], states = {}) {
     split,
   };
 }
+
+// The dashboard view: the overview plus the sign-off gate checks, the pipeline
+// stage numbers, bug counts by type and a short list of bugs. Pure.
+const STATE_ORDER = { regressed: 0, open: 1, fixed: 2 };
+export const BUG_LIST_LIMIT = 10;
+
+export const bugRows = (bugs = [], limit = BUG_LIST_LIMIT) => {
+  const sorted = [...bugs]
+    .filter((b) => b.state in STATE_ORDER)
+    .sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]
+      || (Number(b.hits) || 0) - (Number(a.hits) || 0)
+      || String(a.key).localeCompare(String(b.key), 'en', { numeric: true }));
+  return { rows: sorted.slice(0, limit), more: Math.max(0, sorted.length - limit) };
+};
+
+export const byType = (bugs = []) => {
+  const n = {};
+  for (const b of bugs) if (b.state in STATE_ORDER) n[b.type] = (n[b.type] || 0) + 1;
+  return Object.entries(n).map(([type, value]) => ({ type, value }))
+    .sort((a, b) => b.value - a.value || a.type.localeCompare(b.type));
+};
+
+export function readiness(runs = [], bugs = []) {
+  const o = overview(runs, countStates(bugs));
+  const known = o.stored;
+  const finished = runs.filter((r) => !r.inFlight);
+  const latest = finished[0]?.status ?? null;
+  const checks = known === 0 ? [] : [
+    { id: 'open', label: 'No open bugs', pass: o.open === 0, detail: o.open === 0 ? 'none open' : `${o.open} open` },
+    { id: 'regressed', label: 'No regressions', pass: o.regressed === 0, detail: o.regressed === 0 ? 'none back' : `${o.regressed} back` },
+    { id: 'run', label: 'Latest run passed', pass: latest === 'passed', detail: latest ?? 'no run' },
+  ];
+  const headline = o.verdict === 'blocked' ? 'Not ready for sign-off'
+    : o.verdict === 'clear' ? 'Ready for sign-off' : 'Nothing to sign off yet';
+  const sub = o.verdict === 'blocked'
+    ? `${o.open} of ${known} known bugs still open${o.regressed ? `, ${o.regressed} of them back after a fix` : ''}.`
+    : o.verdict === 'clear' ? `All ${known} known bugs are fixed and the latest run passed.`
+      : 'Send a report or play the demo story to see the gate.';
+  return {
+    ...o,
+    headline,
+    sub,
+    checks,
+    known,
+    runCount: runs.length >= 10 ? '10+' : String(runs.length),
+    fixedShare: known ? o.fixed / known : 0,
+    types: byType(bugs),
+    list: bugRows(bugs),
+  };
+}

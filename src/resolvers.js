@@ -27,6 +27,7 @@ resolver.define('getState', async () => {
   ]);
   let runs = [];
   let states = countStates();
+  let bugs = [];
   try {
     await db.ensureSchema();
     runs = await db.recentRuns(10);
@@ -37,11 +38,13 @@ resolver.define('getState', async () => {
       runs.slice(0, 3).map(async (r) => [r.run_id, await db.pendingTests(r.run_id)]),
     ));
     runs = withProgress(runs, pending, { spaceConfigured: Boolean(config.spaceId) });
-    states = countStates(await db.allFindings());
+    const found = await db.allFindings();
+    states = countStates(found);
+    bugs = found.map((f) => ({ key: f.issueKey, type: f.type, mnemonic: f.mnemonic, state: f.state, hits: f.hits }));
   } catch (e) {
     console.warn('could not read runs', e.message);
   }
-  return { config, token: token || null, url, spaces, runs, states };
+  return { config, token: token || null, url, spaces, runs, states, bugs };
 });
 
 resolver.define('searchProjects', async ({ payload }) => {

@@ -93,3 +93,41 @@ test('the trend runs oldest first, skips runs still counting and has unique labe
   const many = Array.from({ length: 12 }, (_, i) => run(`r${i}`, 1, 0, 0));
   assert.equal(overview(many, {}).trend.length, 8 * 4);
 });
+
+test('readiness: the gate, its checks and the headline follow the bugs', async () => {
+  const { readiness } = await import('../src/core/admin.js');
+  const run = (status, extra = {}) => ({ run_id: 'r', status, new_count: 0, recurring_count: 0, regressed_count: 0, fixed_count: 0, ...extra });
+  const bug = (key, state, type = 'REGMISMATCH', hits = 1) => ({ key, state, type, mnemonic: 'mul', hits });
+  const blocked = readiness([run('failed')], [bug('AVA-1', 'regressed'), bug('AVA-2', 'open'), bug('AVA-3', 'fixed')]);
+  assert.equal(blocked.verdict, 'blocked');
+  assert.equal(blocked.headline, 'Not ready for sign-off');
+  assert.match(blocked.sub, /2 of 3 known bugs still open, 1 of them back after a fix/);
+  assert.deepEqual(blocked.checks.map((c) => c.pass), [false, false, false]);
+  assert.ok(Math.abs(blocked.fixedShare - 1 / 3) < 1e-9);
+  const clear = readiness([run('passed')], [bug('AVA-1', 'fixed')]);
+  assert.equal(clear.headline, 'Ready for sign-off');
+  assert.deepEqual(clear.checks.map((c) => c.pass), [true, true, true]);
+  const empty = readiness([], []);
+  assert.deepEqual([empty.verdict, empty.checks.length, empty.fixedShare, empty.runCount], ['none', 0, 0, '0']);
+});
+
+test('readiness: a run still counting is not the latest result', async () => {
+  const { readiness } = await import('../src/core/admin.js');
+  const r = readiness([{ run_id: 'b', status: 'failed', inFlight: true }, { run_id: 'a', status: 'passed' }], [{ key: 'A-1', state: 'fixed', type: 'T', hits: 1 }]);
+  assert.equal(r.checks.find((c) => c.id === 'run').pass, true);
+});
+
+test('bug list: regressed first, then open, then fixed, capped with a count of the rest', async () => {
+  const { bugRows, byType } = await import('../src/core/admin.js');
+  const bugs = [
+    { key: 'AVA-9', state: 'fixed', type: 'A', hits: 5 },
+    { key: 'AVA-2', state: 'open', type: 'B', hits: 1 },
+    { key: 'AVA-10', state: 'regressed', type: 'A', hits: 1 },
+    { key: 'AVA-3', state: 'regressed', type: 'A', hits: 3 },
+    { key: 'AVA-4', state: 'weird', type: 'A', hits: 1 },
+  ];
+  const { rows, more } = bugRows(bugs, 3);
+  assert.deepEqual(rows.map((b) => b.key), ['AVA-3', 'AVA-10', 'AVA-2']);
+  assert.equal(more, 1);
+  assert.deepEqual(byType(bugs), [{ type: 'A', value: 3 }, { type: 'B', value: 1 }]);
+});

@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, CodeBlock, DonutChart, DynamicTable, Heading, Inline, Label, Link, Lozenge, SectionMessage, Select, Spinner, Stack,
+  BarChart, Box, Button, CodeBlock, DonutChart, DynamicTable, Heading, Inline, Label, Link, Lozenge, ProgressBar, SectionMessage, Select, Spinner, Stack,
   StackBarChart, Tab, TabList, TabPanel, Tabs, Text, useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { STORY_STEPS, nextStep } from '../core/story.js';
-import { POLL_MS, checklist, formatTime, issueSearchPath, overview, sendSnippets, shouldPoll } from '../core/admin.js';
+import { POLL_MS, checklist, formatTime, issueSearchPath, readiness, sendSnippets, shouldPoll } from '../core/admin.js';
 
 const projectOption = (p) => ({ label: `${p.name} (${p.key})`, value: p.key });
 const spaceOption = (s) => ({ label: `${s.name} (${s.key})`, value: s.id, space: s });
@@ -62,53 +62,177 @@ const TREND_COLORS = [
 const SPLIT_COLORS = [
   { key: 'open', value: '#F5A623' }, { key: 'regressed', value: '#C9372C' }, { key: 'fixed', value: '#22A06B' },
 ];
-const VERDICT = {
-  blocked: { appearance: 'removed', text: 'Sign-off blocked' },
-  clear: { appearance: 'success', text: 'Clear to sign off' },
-  none: { appearance: 'default', text: 'No bugs stored yet' },
+const TONE = {
+  blocked: { bg: 'color.background.accent.red.subtlest', border: 'color.border.accent.red', lozenge: 'removed' },
+  clear: { bg: 'color.background.accent.green.subtlest', border: 'color.border.accent.green', lozenge: 'success' },
+  none: { bg: 'color.background.accent.gray.subtlest', border: 'color.border', lozenge: 'default' },
 };
+const STATE_LOZENGE = { regressed: 'removed', open: 'inprogress', fixed: 'success' };
+const STATE_LABEL = { regressed: 'Regressed', open: 'Open', fixed: 'Fixed' };
+const TYPE_COLORS = ['#1D7AFC', '#8F7EE7', '#F5A623', '#22A06B', '#C9372C'];
 
-// Where things stand, at a glance: bug counts, the sign-off verdict, and what
-// each recent run found.
-function Overview({ runs, states }) {
-  const o = overview(runs, states);
-  if (!runs.length) return null;
-  const v = VERDICT[o.verdict];
+const card = (accent) => ({
+  backgroundColor: 'elevation.surface.raised',
+  borderRadius: 'border.radius',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderColor: accent,
+  padding: 'space.150',
+});
+
+// One stage of the pipeline: a number, what it counts, and a short note.
+function Stage({ label, value, note, accent }) {
   return (
-    <Section title="Overview">
-      <Inline space="space.200" alignBlock="center" shouldWrap>
-        <Lozenge appearance={v.appearance} isBold>{v.text}</Lozenge>
-        <Text>{`Open bugs: ${o.open}`}</Text>
-        <Text>{`Regressed: ${o.regressed}`}</Text>
-        <Text>{`Fixed: ${o.fixed}`}</Text>
-        {o.lastStatus && <Text>Latest run: <Lozenge appearance={RUN_STATUS[o.lastStatus] || 'default'}>{o.lastStatus}</Lozenge></Text>}
+    <Box xcss={card(accent)}>
+      <Stack space="space.050">
+        <Text size="small" weight="semibold" color="color.text.subtle">{label}</Text>
+        <Heading size="xlarge">{String(value)}</Heading>
+        <Text size="small" color="color.text.subtle">{note}</Text>
+      </Stack>
+    </Box>
+  );
+}
+
+const Arrow = () => <Text size="large" color="color.text.subtle">{'\u2192'}</Text>;
+
+function BugList({ list }) {
+  const head = ['Issue', 'Type', 'Instruction', 'State', 'Seen'];
+  return (
+    <Stack space="space.100">
+      <DynamicTable
+        head={{ cells: head.map((c) => ({ key: c, content: c })) }}
+        rows={list.rows.map((b) => ({
+          key: b.key,
+          cells: [
+            <Link href={`/browse/${b.key}`} openNewTab>{b.key}</Link>,
+            <Text>{b.type}</Text>,
+            <Text>{b.mnemonic}</Text>,
+            <Lozenge appearance={STATE_LOZENGE[b.state]}>{STATE_LABEL[b.state]}</Lozenge>,
+            <Text>{`${b.hits}x`}</Text>,
+          ].map((content, i) => ({ key: String(i), content })),
+        }))}
+        emptyView="No bugs yet"
+      />
+      {list.more > 0 && <Text size="small" color="color.text.subtle">{`and ${list.more} more in Jira`}</Text>}
+    </Stack>
+  );
+}
+
+// Where verification stands, at a glance: the sign-off gate and its checks, the
+// pipeline from runs to sign-off, and three views of the data.
+function Overview({ runs, bugs }) {
+  const r = readiness(runs, bugs);
+  if (!runs.length) return null;
+  const tone = TONE[r.verdict];
+  return (
+    <Section title="Verification readiness">
+      <Box xcss={{ ...card(tone.border), backgroundColor: tone.bg }}>
+        <Stack space="space.100">
+          <Inline space="space.150" alignBlock="center" shouldWrap>
+            <Heading size="large">{r.headline}</Heading>
+            <Lozenge appearance={tone.lozenge} isBold>{r.verdict === 'blocked' ? 'BLOCKED' : r.verdict === 'clear' ? 'CLEAR' : 'WAITING'}</Lozenge>
+          </Inline>
+          <Text>{r.sub}</Text>
+          {r.known > 0 && (
+            <ProgressBar
+              appearance="success"
+              value={r.fixedShare}
+              ariaLabel={`Fixed ${r.fixed} of ${r.known} known bugs`}
+            />
+          )}
+          {r.known > 0 && <Text size="small" color="color.text.subtle">{`${r.fixed} of ${r.known} known bugs fixed`}</Text>}
+          {r.checks.length > 0 && (
+            <Inline space="space.200" shouldWrap>
+              {r.checks.map((c) => (
+                <Inline key={c.id} space="space.075" alignBlock="center">
+                  <Lozenge appearance={c.pass ? 'success' : 'removed'}>{c.pass ? 'PASS' : 'FAIL'}</Lozenge>
+                  <Text>{`${c.label} (${c.detail})`}</Text>
+                </Inline>
+              ))}
+            </Inline>
+          )}
+        </Stack>
+      </Box>
+
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Stage label="RUNS" value={r.runCount} note="reports ingested" accent="color.border.accent.blue" />
+        <Arrow />
+        <Stage label="BUGS FOUND" value={r.known} note="one issue each" accent="color.border.accent.purple" />
+        <Arrow />
+        <Stage label="OPEN" value={r.open} note={`${r.regressed} regressed`} accent="color.border.accent.orange" />
+        <Arrow />
+        <Stage label="FIXED" value={r.fixed} note="test ran clean" accent="color.border.accent.green" />
+        <Arrow />
+        <Stage label="SIGN-OFF" value={r.verdict === 'clear' ? 'Clear' : r.verdict === 'blocked' ? 'Blocked' : '-'} note="latest run" accent={tone.border} />
       </Inline>
-      {o.trend.length > 0 && (
-        <StackBarChart
-          title="Bugs per run, oldest to newest"
-          data={o.trend}
-          xAccessor="run"
-          yAccessor="value"
-          colorAccessor="kind"
-          colorPalette={TREND_COLORS}
-          height={260}
-          hideMenu
-        />
-      )}
-      {o.split.length > 0 && (
-        <DonutChart
-          title="Bugs by state"
-          data={o.split}
-          colorAccessor="type"
-          labelAccessor="label"
-          valueAccessor="value"
-          colorPalette={SPLIT_COLORS}
-          height={240}
-          hideMenu
-        />
-      )}
+
+      <Tabs id="overview">
+        <TabList>
+          <Tab>By run</Tab>
+          <Tab>By state</Tab>
+          <Tab>By bug type</Tab>
+          <Tab>Bug list</Tab>
+        </TabList>
+        <TabPanel>
+          {r.trend.length > 0 ? (
+            <StackBarChart
+              title="Bugs per run, oldest to newest"
+              subtitle="New, recurring, regressed and fixed bugs in each finished run"
+              data={r.trend}
+              xAccessor="run"
+              yAccessor="value"
+              colorAccessor="kind"
+              colorPalette={TREND_COLORS}
+              height={280}
+              hideMenu
+            />
+          ) : <Text>No finished runs yet.</Text>}
+        </TabPanel>
+        <TabPanel>
+          {r.split.length > 0 ? (
+            <DonutChart
+              title="Bugs by state"
+              subtitle="Every bug AVA Triage knows about"
+              data={r.split}
+              colorAccessor="type"
+              labelAccessor="label"
+              valueAccessor="value"
+              colorPalette={SPLIT_COLORS}
+              height={280}
+              hideMenu
+            />
+          ) : <Text>No bugs yet.</Text>}
+        </TabPanel>
+        <TabPanel>
+          {r.types.length > 0 ? (
+            <BarChart
+              title="Bugs by mismatch type"
+              subtitle="Which kind of RTL-vs-ISS mismatch is most common"
+              data={r.types}
+              xAccessor="type"
+              yAccessor="value"
+              colorAccessor="type"
+              colorPalette={r.types.map((t, i) => ({ key: t.type, value: TYPE_COLORS[i % TYPE_COLORS.length] }))}
+              height={280}
+              hideMenu
+            />
+          ) : <Text>No bugs yet.</Text>}
+        </TabPanel>
+        <TabPanel>
+          <BugList list={r.list} />
+        </TabPanel>
+      </Tabs>
     </Section>
   );
+}
+
+// The dashboard is a nice-to-have: if it ever fails to draw, the settings below
+// it must still work, so it never takes the page down with it.
+class Safe extends React.Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(e) { console.warn('overview failed to draw', e?.message); }
+  render() { return this.state.failed ? null : this.props.children; }
 }
 
 // A run that is still being processed shows dots, not zeros that look final.
@@ -334,7 +458,7 @@ function App() {
 
       <Checklist items={checklist(state || {})} />
 
-      <Overview runs={state?.runs || []} states={state?.states || {}} />
+      <Safe><Overview runs={state?.runs || []} bugs={state?.bugs || []} /></Safe>
 
       <Section title="1. Jira project">
         <Label labelFor="project">Project for AVA bugs</Label>
