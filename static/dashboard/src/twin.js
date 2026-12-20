@@ -193,7 +193,9 @@ export function createTwin({ onSelect, onHover }) {
     el.classList.toggle('pick', Boolean(id));
     onHover(id ? units[id].stat : null, e);
   });
-  el.addEventListener('pointerleave', () => { hover = null; onHover(null); });
+  const clearHover = () => { hover = null; onHover(null); };
+  el.addEventListener('pointerleave', clearHover);
+  window.addEventListener('scroll', clearHover, true);
   el.addEventListener('pointerdown', () => { controls.autoRotate = false; });
 
   function resize() {
@@ -231,6 +233,6 @@ export function createTwin({ onSelect, onHover }) {
 
   return {
     el, setData, setSelected, resize,
-    destroy() { alive = false; renderer.dispose(); },
+    destroy() { alive = false; window.removeEventListener('scroll', clearHover, true); renderer.dispose(); },
   };
 }
