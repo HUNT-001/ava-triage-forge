@@ -80,13 +80,24 @@ const card = (accent) => ({
   padding: 'space.150',
 });
 
-// One stage of the pipeline: a number, what it counts, and a short note.
-function Stage({ label, value, note, accent }) {
+// One stage of the pipeline: a tinted card with a big number and a short note.
+const stageBox = (bg, border) => ({
+  backgroundColor: bg,
+  borderRadius: 'border.radius',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderColor: border,
+  padding: 'space.150',
+  width: '19%',
+  minWidth: '120px',
+});
+
+function Stage({ label, value, note, bg, border }) {
   return (
-    <Box xcss={card(accent)}>
+    <Box xcss={stageBox(bg, border)}>
       <Stack space="space.050">
-        <Text size="small" weight="semibold" color="color.text.subtle">{label}</Text>
-        <Heading size="xlarge">{String(value)}</Heading>
+        <Text size="small" weight="bold" color="color.text.subtle">{label}</Text>
+        <Heading size="xxlarge">{String(value)}</Heading>
         <Text size="small" color="color.text.subtle">{note}</Text>
       </Stack>
     </Box>
@@ -94,6 +105,32 @@ function Stage({ label, value, note, accent }) {
 }
 
 const Arrow = () => <Text size="large" color="color.text.subtle">{'\u2192'}</Text>;
+
+// Run history as milestones on a line, oldest to newest.
+function Milestones({ items }) {
+  if (!items.length) return null;
+  return (
+    <Stack space="space.075">
+      <Text size="small" weight="bold" color="color.text.subtle">RUN HISTORY</Text>
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        {items.map((m, i) => (
+          <Inline key={m.label} space="space.100" alignBlock="center">
+            <Box xcss={card(m.status === 'passed' ? 'color.border.accent.green' : 'color.border.accent.red')}>
+              <Stack space="space.050">
+                <Inline space="space.100" alignBlock="center">
+                  <Text weight="semibold">{m.label}</Text>
+                  <Lozenge appearance={m.status === 'passed' ? 'success' : 'removed'}>{m.status === 'passed' ? 'PASSED' : 'FAILED'}</Lozenge>
+                </Inline>
+                <Text size="small" color="color.text.subtle">{`${m.news} new · ${m.regressed} regressed · ${m.fixed} fixed`}</Text>
+              </Stack>
+            </Box>
+            {i < items.length - 1 && <Arrow />}
+          </Inline>
+        ))}
+      </Inline>
+    </Stack>
+  );
+}
 
 function BugList({ list }) {
   const head = ['Issue', 'Type', 'Instruction', 'State', 'Seen'];
@@ -154,17 +191,14 @@ function Overview({ runs, bugs }) {
         </Stack>
       </Box>
 
-      <Inline space="space.100" alignBlock="center" shouldWrap>
-        <Stage label="RUNS" value={r.runCount} note="reports ingested" accent="color.border.accent.blue" />
-        <Arrow />
-        <Stage label="BUGS FOUND" value={r.known} note="one issue each" accent="color.border.accent.purple" />
-        <Arrow />
-        <Stage label="OPEN" value={r.open} note={`${r.regressed} regressed`} accent="color.border.accent.orange" />
-        <Arrow />
-        <Stage label="FIXED" value={r.fixed} note="test ran clean" accent="color.border.accent.green" />
-        <Arrow />
-        <Stage label="SIGN-OFF" value={r.verdict === 'clear' ? 'Clear' : r.verdict === 'blocked' ? 'Blocked' : '-'} note="latest run" accent={tone.border} />
+      <Inline space="space.100" spread="space-between" shouldWrap>
+        <Stage label="RUNS" value={r.runCount} note="reports ingested" bg="color.background.accent.blue.subtlest" border="color.border.accent.blue" />
+        <Stage label="BUGS FOUND" value={r.known} note="one Jira issue each" bg="color.background.accent.purple.subtlest" border="color.border.accent.purple" />
+        <Stage label="OPEN" value={r.open} note={`${r.regressed} regressed`} bg="color.background.accent.orange.subtlest" border="color.border.accent.orange" />
+        <Stage label="FIXED" value={r.fixed} note="test ran clean" bg="color.background.accent.green.subtlest" border="color.border.accent.green" />
+        <Stage label="SIGN-OFF" value={r.verdict === 'clear' ? 'Clear' : r.verdict === 'blocked' ? 'Blocked' : '-'} note="latest run" bg={tone.bg} border={tone.border} />
       </Inline>
+      <Milestones items={r.timeline} />
 
       <Tabs id="overview">
         <TabList>
@@ -183,7 +217,8 @@ function Overview({ runs, bugs }) {
               yAccessor="value"
               colorAccessor="kind"
               colorPalette={TREND_COLORS}
-              height={280}
+              height={300}
+              width={760}
               hideMenu
             />
           ) : <Text>No finished runs yet.</Text>}
@@ -198,7 +233,8 @@ function Overview({ runs, bugs }) {
               labelAccessor="label"
               valueAccessor="value"
               colorPalette={SPLIT_COLORS}
-              height={280}
+              height={300}
+              width={760}
               hideMenu
             />
           ) : <Text>No bugs yet.</Text>}
@@ -213,7 +249,8 @@ function Overview({ runs, bugs }) {
               yAccessor="value"
               colorAccessor="type"
               colorPalette={r.types.map((t, i) => ({ key: t.type, value: TYPE_COLORS[i % TYPE_COLORS.length] }))}
-              height={280}
+              height={300}
+              width={760}
               hideMenu
             />
           ) : <Text>No bugs yet.</Text>}
@@ -456,9 +493,9 @@ function App() {
         </SectionMessage>
       )}
 
-      <Checklist items={checklist(state || {})} />
 
       <Safe><Overview runs={state?.runs || []} bugs={state?.bugs || []} /></Safe>
+      <Checklist items={checklist(state || {})} />
 
       <Section title="1. Jira project">
         <Label labelFor="project">Project for AVA bugs</Label>

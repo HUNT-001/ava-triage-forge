@@ -131,3 +131,15 @@ test('bug list: regressed first, then open, then fixed, capped with a count of t
   assert.equal(more, 1);
   assert.deepEqual(byType(bugs), [{ type: 'A', value: 3 }, { type: 'B', value: 1 }]);
 });
+
+test('timeline: finished runs only, oldest first, numbered, capped', async () => {
+  const { timeline } = await import('../src/core/admin.js');
+  const runs = [{ status: 'failed', inFlight: true }, ...[3, 2, 1].map((n) => ({ status: n === 1 ? 'passed' : 'failed', new_count: n, regressed_count: 0, fixed_count: 1 }))];
+  const t = timeline(runs);
+  assert.deepEqual(t.map((m) => m.label), ['Run 1', 'Run 2', 'Run 3']);
+  assert.deepEqual(t.map((m) => m.status), ['passed', 'failed', 'failed']);
+  assert.equal(t[0].news, 1);
+  const many = Array.from({ length: 9 }, () => ({ status: 'passed' }));
+  assert.equal(timeline(many).length, 6);
+  assert.equal(timeline(many).at(-1).label, 'Run 9');
+});

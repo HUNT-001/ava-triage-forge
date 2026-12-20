@@ -241,5 +241,17 @@ export function readiness(runs = [], bugs = []) {
     fixedShare: known ? o.fixed / known : 0,
     types: byType(bugs),
     list: bugRows(bugs),
+    timeline: timeline(runs),
   };
 }
+
+// The last few finished runs, oldest first, as milestones on a line.
+export const TIMELINE_RUNS = 6;
+export const timeline = (runs = []) => runs.filter((r) => !r.inFlight).slice(0, TIMELINE_RUNS).reverse()
+  .map((r, i, all) => ({
+    label: `Run ${i + 1 + Math.max(0, runs.filter((x) => !x.inFlight).length - all.length)}`,
+    status: r.status === 'passed' ? 'passed' : 'failed',
+    news: Number(r.new_count) || 0,
+    regressed: Number(r.regressed_count) || 0,
+    fixed: Number(r.fixed_count) || 0,
+  }));
