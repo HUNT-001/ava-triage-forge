@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
-  BarChart, Box, Button, CodeBlock, DonutChart, DynamicTable, Heading, Inline, Label, Link, Lozenge, ProgressBar, SectionMessage, Select, Spinner, Stack,
+  BarChart, Box, Button, CodeBlock, DonutChart, DynamicTable, EmptyState, Heading, Inline, Label, Link, Lozenge, ProgressTracker, SectionMessage, Select, Spinner, Stack,
   StackBarChart, Tab, TabList, TabPanel, Tabs, Text, useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -159,7 +159,17 @@ function BugList({ list }) {
 // pipeline from runs to sign-off, and three views of the data.
 function Overview({ runs, bugs }) {
   const r = readiness(runs, bugs);
-  if (!runs.length) return null;
+  if (!runs.length) {
+    return (
+      <Section title="Verification readiness">
+        <EmptyState
+          header="Nothing to sign off yet"
+          description="Play the demo story in step 4 below, or send a report from AVA. The sign-off gate, run history and charts appear here."
+          width="narrow"
+        />
+      </Section>
+    );
+  }
   const tone = TONE[r.verdict];
   return (
     <Section title="Verification readiness">
@@ -170,13 +180,9 @@ function Overview({ runs, bugs }) {
             <Lozenge appearance={tone.lozenge} isBold>{r.verdict === 'blocked' ? 'BLOCKED' : r.verdict === 'clear' ? 'CLEAR' : 'WAITING'}</Lozenge>
           </Inline>
           <Text>{r.sub}</Text>
-          {r.known > 0 && (
-            <ProgressBar
-              appearance="success"
-              value={r.fixedShare}
-              ariaLabel={`Fixed ${r.fixed} of ${r.known} known bugs`}
-            />
-          )}
+          <Box xcss={{ width: '100%' }}>
+            <ProgressTracker items={r.stages} spacing="comfortable" label="Release gate stages" />
+          </Box>
           {r.known > 0 && <Text size="small" color="color.text.subtle">{`${r.fixed} of ${r.known} known bugs fixed`}</Text>}
           {r.checks.length > 0 && (
             <Inline space="space.200" shouldWrap>

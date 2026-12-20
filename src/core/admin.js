@@ -242,6 +242,7 @@ export function readiness(runs = [], bugs = []) {
     types: byType(bugs),
     list: bugRows(bugs),
     timeline: timeline(runs),
+    stages: gateStages(runs.filter((x) => !x.inFlight).length, o),
   };
 }
 
@@ -255,3 +256,25 @@ export const timeline = (runs = []) => runs.filter((r) => !r.inFlight).slice(0, 
     regressed: Number(r.regressed_count) || 0,
     fixed: Number(r.fixed_count) || 0,
   }));
+
+// The release gate as four stages for a progress tracker. The first stage that
+// is not complete is the current one; everything after it is not reached yet.
+export function gateStages(runCount, o) {
+  const known = o.stored;
+  const fixPct = known ? Math.round((o.fixed / known) * 100) : 0;
+  const done = [runCount > 0, known > 0, known > 0 && o.open === 0, o.verdict === 'clear'];
+  const labels = [
+    `Runs ingested (${runCount})`,
+    `Bugs triaged (${known})`,
+    `Bugs fixed (${o.fixed}/${known})`,
+    o.verdict === 'clear' ? 'Signed off' : 'Sign-off',
+  ];
+  const pct = [done[0] ? 100 : 0, done[1] ? 100 : 0, fixPct, done[3] ? 100 : 0];
+  const current = done.indexOf(false);
+  return labels.map((label, i) => ({
+    id: String(i + 1),
+    label,
+    percentageComplete: done[i] ? 100 : pct[i],
+    status: done[i] ? 'visited' : i === current ? 'current' : 'unvisited',
+  }));
+}

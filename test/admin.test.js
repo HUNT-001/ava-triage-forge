@@ -143,3 +143,15 @@ test('timeline: finished runs only, oldest first, numbered, capped', async () =>
   assert.equal(timeline(many).length, 6);
   assert.equal(timeline(many).at(-1).label, 'Run 9');
 });
+
+test('gate stages: the first unfinished stage is current, the rest not reached', async () => {
+  const { readiness } = await import('../src/core/admin.js');
+  const bug = (state) => ({ key: 'A-1', state, type: 'T', hits: 1 });
+  const st = (runs, bugs) => readiness(runs, bugs).stages.map((x) => x.status);
+  assert.deepEqual(st([{ status: 'failed' }], [bug('open'), bug('fixed')]), ['visited', 'visited', 'current', 'unvisited']);
+  assert.deepEqual(st([{ status: 'passed' }], [bug('fixed')]), ['visited', 'visited', 'visited', 'visited']);
+  assert.deepEqual(st([], []), ['current', 'unvisited', 'unvisited', 'unvisited']);
+  const mid = readiness([{ status: 'failed' }], [bug('open'), bug('fixed')]).stages[2];
+  assert.equal(mid.percentageComplete, 50);
+  assert.equal(mid.label, 'Bugs fixed (1/2)');
+});
