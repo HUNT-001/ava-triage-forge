@@ -20,11 +20,8 @@ async function requireAdmin() {
   if (!(await jira.isJiraAdmin())) throw new Error('Only Jira administrators can view or change AVA Triage settings.');
 }
 
-resolver.define('getState', async () => {
-  await requireAdmin();
-  const [config, token, url, spaces] = await Promise.all([
-    getConfig(), tokenMeta(), webTrigger.getUrl('ava-ingest'), jira.listSpaces(),
-  ]);
+// Runs, bug counts and the bug list, for the admin page and the dashboard.
+async function loadOverview(config) {
   let runs = [];
   let states = countStates();
   let bugs = [];
@@ -44,7 +41,22 @@ resolver.define('getState', async () => {
   } catch (e) {
     console.warn('could not read runs', e.message);
   }
+  return { runs, states, bugs };
+}
+
+resolver.define('getState', async () => {
+  await requireAdmin();
+  const [config, token, url, spaces] = await Promise.all([
+    getConfig(), tokenMeta(), webTrigger.getUrl('ava-ingest'), jira.listSpaces(),
+  ]);
+  const { runs, states, bugs } = await loadOverview(config);
   return { config, token: token || null, url, spaces, runs, states, bugs };
+});
+
+// The dashboard page gets the same numbers but never the token or the web trigger URL.
+resolver.define('getOverview', async () => {
+  await requireAdmin();
+  return loadOverview(await getConfig());
 });
 
 resolver.define('searchProjects', async ({ payload }) => {

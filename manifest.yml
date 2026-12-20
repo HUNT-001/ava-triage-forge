@@ -7,6 +7,7 @@ modules:
         type: dynamic
 
   jira:adminPage:
+    # Setup. Reached from Manage apps -> Configure.
     - key: ava-admin
       title: AVA Triage
       resource: admin-ui
@@ -15,6 +16,14 @@ modules:
         function: admin-resolver-fn
       useAsConfig: true
       useAsGetStarted: true
+    # The dashboard (Custom UI: full control over layout and charts), listed under
+    # Apps in Jira settings. An app may have one plain entry and one config entry.
+    - key: ava-dashboard
+      title: AVA Dashboard
+      resource: dashboard-ui
+      layout: blank
+      resolver:
+        function: admin-resolver-fn
 
   # The same setup UI, reachable from Apps in Jira's navigation. The display
   # condition only hides it; the resolver checks admin rights itself.
@@ -312,6 +321,8 @@ app:
 resources:
   - key: admin-ui
     path: src/frontend/admin.jsx
+  - key: dashboard-ui
+    path: static/dashboard/build
   - key: macro-ui
     path: src/frontend/macro.jsx
   - key: panel-ui
