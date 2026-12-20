@@ -15,7 +15,7 @@
   <!-- CI -->
   <rect x="40" y="130" width="340" height="340" rx="14" fill="#F4F5F7" stroke="#C1C7D0" stroke-width="2"/>
   <text x="60" y="166" font-size="19" font-weight="700" fill="#172B4D">Your CI</text>
-  <text x="60" y="188" font-size="14" fill="#505F79">Bitbucket Pipelines (primary) · GitHub Actions</text>
+  <text x="60" y="188" font-size="14" fill="#505F79">Bitbucket (primary) · GitHub Actions (example)</text>
   <rect x="60" y="208" width="300" height="72" rx="10" fill="#FFFFFF" stroke="#97A0AF" stroke-width="1.5"/>
   <text x="76" y="238" font-size="16" font-weight="600" fill="#172B4D">AVA run</text>
   <text x="76" y="260" font-size="14" fill="#505F79">RTL compared with Spike, per instruction</text>
@@ -109,7 +109,7 @@
   <!-- Agent layer -->
   <rect x="470" y="690" width="1090" height="190" rx="14" fill="#F3EEFF" stroke="#6E44D9" stroke-width="2.5"/>
   <text x="490" y="726" font-size="19" font-weight="700" fill="#3B1D8F">Agent layer</text>
-  <text x="640" y="726" font-size="14" fill="#5B3EB0">read-only · checks the asker's Jira access</text>
+  <text x="640" y="726" font-size="14" fill="#5B3EB0">one write tool · runs as the asker</text>
 
   <rect x="490" y="750" width="310" height="104" rx="10" fill="#FFFFFF" stroke="#6E44D9" stroke-width="1.8"/>
   <text x="506" y="780" font-size="16" font-weight="700" fill="#172B4D">Rovo agent "AVA Triage"</text>
@@ -124,7 +124,7 @@
 
   <rect x="1230" y="750" width="310" height="104" rx="10" fill="#FFFFFF" stroke="#6E44D9" stroke-width="1.8"/>
   <text x="1246" y="780" font-size="16" font-weight="700" fill="#172B4D">MCP server (rovo:mcp)</text>
-  <text x="1246" y="802" font-size="14" fill="#505F79">the same 5 tools for</text>
+  <text x="1246" y="802" font-size="14" fill="#505F79">the same 6 tools for</text>
   <text x="1246" y="822" font-size="14" fill="#505F79">Claude Code and other MCP clients</text>
 
   <path d="M800,802 L850,802" stroke="#42526E" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
@@ -145,7 +145,7 @@
     <text x="92" y="703">Jira and Confluence updated, no duplicates.</text>
     <text x="92" y="735">CI polls the status endpoint and posts the</text>
     <text x="92" y="755">result as a commit status and PR comment.</text>
-    <text x="92" y="793">Agents read stored evidence, never guess.</text>
+    <text x="92" y="793">Agents answer from stored evidence.</text>
   </g>
   <line x1="60" y1="816" x2="400" y2="816" stroke="#DFE1E6" stroke-width="1.5"/>
   <text x="60" y="842" font-size="14" font-weight="700" fill="#172B4D">Signature (same bug, same signature, any run)</text>

@@ -28,8 +28,8 @@ You need an Atlassian site where you are a Jira admin, with **Jira** on it (Conf
 
 **What you should see**
 
-- **Recent runs** on the page: the first run shows `New 3`, later runs show `Recurring 3`, each with links to the Jira issues and the sign-off page.
-- **Three Jira issues** in your project, titled like `[AVA] REGMISMATCH on mul (rd_val) at 0x0000100c`. Each has an evidence table (run, step, PC, instruction, RTL value, ISS value), the build it was found in, the signature, the reproduce command and `ava-…` labels. The second run adds a "seen again" comment instead of a duplicate issue.
+- **Recent runs** on the page: the first run shows `New 4`, later runs show `Recurring 4`, each with links to the Jira issues and the sign-off page.
+- **Four Jira issues** in your project, titled like `[AVA] REGMISMATCH on mul (rd_val) at 0x0000100c`. Each has an evidence table (run, step, PC, instruction, RTL value, ISS value), the build it was found in, the signature, the reproduce command and `ava-…` labels. The second run adds a "seen again" comment instead of a duplicate issue.
 - **A Confluence page** "AVA sign-off: <run id>" with the verdict (NOT SIGNED OFF while bugs are open), the build and the bugs grouped as new, recurring, regressed and fixed.
 - To start over, press **Reset demo data** at the bottom of the page. It keeps your settings and token.
 
@@ -38,7 +38,7 @@ You need an Atlassian site where you are a Jira admin, with **Jira** on it (Conf
 The agent is the `rovo:agent` module `ava-triage-agent` in `manifest.yml`, with the `rovo:skill` `ava-triage-skill` ([`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md)) and six `action` modules.
 
 1. Open one of the AVA issues, click **Ask Rovo**, open the agent picker and search **AVA**, then choose **AVA Triage**.
-2. Ask *"What is wrong in this issue and how do I reproduce it?"*, *"Can we sign off the latest run? If not, what is blocking it?"* or *"What regressed recently?"*. The agent calls an action first and answers only from stored evidence; it never invents register values, program counters or run ids.
+2. Ask *"What is wrong in this issue and how do I reproduce it?"*, *"Can we sign off the latest run? If not, what is blocking it?"* or *"What regressed recently?"*. The agent calls an action first and takes register values, program counters and run ids only from stored evidence; it never invents them. The hardware unit it names (multiplier, load-store unit and so on) is its own reading of the mismatch, and it says so when the evidence is thin.
 
 The agent needs Rovo on the site. If your site has no **Ask Rovo** button, everything else in this README still works, and the demo video shows the agent running.
 
@@ -46,7 +46,7 @@ The agent needs Rovo on the site. If your site has no **Ask Rovo** button, every
 
 The tools are the `rovo:mcp` module `ava-mcp`: the same tools the agent uses: five read-only ones and one write tool (`ava-link-related-bugs`). `rovo:mcp` is a Forge Preview feature, and external access is off until a site admin turns it on:
 
-1. In [Atlassian Administration](https://admin.atlassian.com): **Apps → Sites → your site → Connected apps → AVA Triage**, open the app details, and under Tools press **Enable tools** to expose them to MCP-compatible apps.
+1. In [Atlassian Administration](https://admin.atlassian.com): **Apps → Sites → your site → Connected apps → AVA Triage**, open the app details, and under Tools turn on **Expose tools to MCP-compatible apps**. It is one switch for all of the app's tools.
 2. Add the server to an MCP client. With Claude Code:
    ```bash
    claude mcp add --transport http ava-triage https://mcp.atlassian.com/forge/e523e228-b4b1-47e3-ac50-8cc4b08c5cd9
