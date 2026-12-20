@@ -5,6 +5,7 @@
 import { invoke, router, view } from '@forge/bridge';
 import { bugRows, formatTime, lifecycle, readiness, unitOf, unitStats } from '../../../src/core/admin.js';
 import { createTwin } from './twin.js';
+import { diagnose } from '../../../src/core/diagnose.js';
 
 const COLORS = { New: '#1D7AFC', Recurring: '#F5A623', Regressed: '#C9372C', Fixed: '#22A06B' };
 const STATE_COLORS = { regressed: '#C9372C', open: '#F5A623', fixed: '#22A06B' };
@@ -14,7 +15,7 @@ const SPARK = { open: '#F5A623', regressed: '#C9372C', fixed: '#22A06B', runs: '
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (sel) => document.querySelector(sel);
 
-const ui = { detail: null, data: null, filter: { state: 'all', mnemonic: null, type: null, unit: null }, first: true, signature: '', error: '', updated: null };
+const ui = { detail: null, data: null, filter: { state: 'all', mnemonic: null, type: null, unit: null }, inspect: null, first: true, signature: '', error: '', updated: null };
 
 // ---------- small SVG pieces ----------
 function spark(values, color) {
@@ -139,13 +140,13 @@ function charts(r) {
 
 function twinCaption() {
   const sel = ui.filter.unit ? unitStats([]).find((u) => u.id === ui.filter.unit) : null;
-  return sel ? `Showing ${esc(sel.label)} <button class="chip on" data-act="unit-clear">Clear</button>` : 'Drag to rotate · click a unit to filter the bug list';
+  return sel ? `Showing ${esc(sel.label)} <button class="chip on" data-act="unit-clear">Clear</button>` : 'Drag to rotate · click a unit to filter · click a cube to inspect a bug';
 }
 
 function twinCard() {
   return `<section class="card twin-card"><h2>Digital twin: where the bugs sit on the core</h2>
     <div class="legend"><span><i class="lg-Regressed"></i>Regressed</span><span><i class="lg-Recurring"></i>Open</span><span><i class="lg-Fixed"></i>Fixed</span><span class="grow"></span><span id="twinCap">${twinCaption()}</span></div>
-    <div id="twinHost" class="twin-host"></div>
+    <div class="twin-wrap"><div id="twinHost" class="twin-host"></div><aside id="twinInspector" class="inspector" aria-live="polite"></aside></div>
     <div class="hint">One cube is one bug, placed on the unit that runs its instruction (read from the instruction and mismatch type). A unit with no cubes has no stored bug; that is not proof it was covered.</div></section>`;
 }
 
@@ -188,6 +189,34 @@ function emptyState() {
     <h3>Nothing to sign off yet</h3><p>Play the demo story on the AVA Triage page (Apps in Jira's navigation), or send a report from AVA. The gate, pipeline and charts fill in here.</p></div></div>`;
 }
 
+
+// ---------- where to look (shared by the inspector and the detail drawer) ----------
+const FIELD_CLASS = { opcode: 'f-op', rd: 'f-rd', rs1: 'f-rs', rs2: 'f-rs', funct3: 'f-fn', funct7: 'f-fn' };
+function fieldValue(f, dec) {
+  if (f.name === 'rd') return `x${dec.rd}`;
+  if (f.name === 'rs1') return `x${dec.rs1}`;
+  if (f.name === 'rs2') return `x${dec.rs2}`;
+  return f.bin.length > 7 ? `0x${f.value.toString(16)}` : f.bin;
+}
+function whereHtml(finding, occ) {
+  const dg = diagnose(finding, occ);
+  if (!dg) return '';
+  let bits = '';
+  if (dg.diff) {
+    const d = dg.diff; const set = new Set(d.bits);
+    const cells = [];
+    for (let i = d.width - 1; i >= 0; i -= 1) cells.push(`<i class="b${set.has(i) ? ' x' : ''}${i % 8 === 7 && i !== d.width - 1 ? ' gap' : ''}" data-tip="bit ${i}${set.has(i) ? ' differs' : ''}"></i>`);
+    bits = `<div class="cmp"><div><span>Expected (reference)</span><code>${esc(d.iss)}</code></div><div class="bad"><span>RTL gave</span><code>${esc(d.rtl)}</code></div></div>
+      <div class="bits" role="img" aria-label="${d.count} differing bits">${cells.join('')}</div>
+      <p class="hint">${esc(dg.pattern)} ${d.count ? `${d.count} bit${d.count > 1 ? 's' : ''}: ${esc(d.bits.slice().reverse().join(', '))}.` : ''}</p>`;
+  }
+  const enc = dg.dec ? `<h3 class="sec">Instruction encoding <span class="mono">${esc(occ.instr)}</span></h3><div class="enc">${dg.dec.fields.map((f) => `<div class="${FIELD_CLASS[f.name] || 'f-imm'} w${f.width}"><b>${esc(f.name)}</b><span>${esc(fieldValue(f, dg.dec))}</span></div>`).join('')}</div>` : '';
+  return `<p class="sum">${esc(dg.summary)}</p>${bits}${enc}
+    <h3 class="sec">Where to look: <span class="unit-tag">${esc(dg.unitLabel)}</span></h3>
+    <ul class="hints">${dg.hints.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>
+    <p class="hint">Starting points from rules on the instruction and the differing bits. They are hints, not a root-cause analysis.</p>`;
+}
+
 // ---------- bug detail panel ----------
 function detailHtml() {
   const d = ui.detail;
@@ -199,7 +228,7 @@ function detailHtml() {
   const { events, occurrences: occ, span } = d.data;
   const steps = lifecycle(events).map((e) => `<li class="ev ${esc(e.kind)}"><b>${esc(e.label)}</b><span>${esc(e.runId)} · ${esc(formatTime(e.at))}</span></li>`).join('');
   const o = occ[0];
-  const evidence = o ? `<h2>Latest evidence</h2><dl class="kv">
+  const evidence = o ? `<h2>Where to look</h2>${whereHtml(d.data.finding, o)}<h2>Latest evidence</h2><dl class="kv">
       <dt>Test</dt><dd class="mono">${esc(o.test_key)}</dd><dt>Run</dt><dd class="mono">${esc(o.run_id)}</dd>
       <dt>PC</dt><dd class="mono">${esc(o.pc || '-')}</dd><dt>Instruction</dt><dd class="mono">${esc(o.instr || '-')} ${o.disasm ? `<span class="sub">${esc(o.disasm)}</span>` : ''}</dd></dl>
       <div class="vs"><div class="rtl"><span>RTL</span><code>${esc(o.rtl_value ?? '-')}</code></div><div class="iss"><span>ISS (reference)</span><code>${esc(o.iss_value ?? '-')}</code></div></div>
@@ -229,7 +258,7 @@ async function openDetail(sig) {
 
 function closeDetail() { ui.detail = null; paintDetail(); }
 
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.detail) closeDetail(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (ui.detail) closeDetail(); else if (ui.inspect) inspectBug(null); } });
 
 // ---------- render ----------
 function render() {
@@ -267,17 +296,69 @@ function countUp() {
 
 let twin = null;
 let twinFailed = false;
+const detailCache = new Map();
+
+function inspectorHtml() {
+  const i = ui.inspect;
+  if (!i) return '';
+  const bug = ui.data.bugs.find((x) => x.sig === i.sig) || {};
+  const head = `<div class="ih"><div><span class="pill ${esc(bug.state)}">${esc(STATE_LABEL[bug.state] || '')}</span><h3>${esc(bug.key || 'Bug')}</h3><div class="sub"><span class="type">${esc(bug.type)}</span> on <span class="mono">${esc(bug.mnemonic)}</span></div></div><button class="btn" data-act="insp-close" aria-label="Close inspector">&times;</button></div>`;
+  if (i.loading) return `${head}<p class="hint">Loading the evidence</p>`;
+  if (i.error) return `${head}<div class="err">${esc(i.error)}</div>`;
+  const o = i.data.occurrences[0];
+  return `${head}${o ? whereHtml(i.data.finding, o) : '<p class="hint">No stored occurrence yet.</p>'}
+    ${o?.repro ? `<h3 class="sec">Reproduce</h3><pre class="repro">${esc(o.repro)}</pre>` : ''}
+    <div class="ia"><button class="btn" data-sig="${esc(i.sig)}">Full evidence</button>${bug.key ? `<button class="btn" data-key="${esc(bug.key)}">Open in Jira</button>` : ''}</div>`;
+}
+
+function paintInspector() {
+  const el = $('#twinInspector');
+  if (!el) return;
+  el.innerHTML = inspectorHtml();
+  el.classList.toggle('open', Boolean(ui.inspect));
+}
+
+const short = (h) => h.replace(/^0x0+(?=.)/, '0x');
+function calloutFor(bug, data) {
+  const o = data?.occurrences?.[0];
+  const dg = o ? diagnose(data.finding, o) : null;
+  if (dg?.diff) return [`${bug.key || ''} ${bug.mnemonic}`.trim(), `${dg.target} expected ${short(dg.diff.iss)}, got ${short(dg.diff.rtl)}`];
+  return [`${bug.key || ''} ${bug.mnemonic}`.trim(), `${bug.type}`];
+}
+
+async function inspectBug(sig, bug) {
+  if (!sig) { ui.inspect = null; paintInspector(); twin?.selectBug(null); twin?.setInset(0); return; }
+  const cached = detailCache.get(sig);
+  ui.inspect = cached ? { sig, data: cached } : { sig, loading: true };
+  paintInspector();
+  twin?.setInset(Math.min(190, ($('.twin-wrap')?.clientWidth || 800) * 0.2));
+  twin?.selectBug(sig, calloutFor(bug, cached));
+  if (cached) return;
+  try {
+    const data = await invoke('getBugDetail', { sig });
+    detailCache.set(sig, data);
+    if (ui.inspect?.sig === sig) { ui.inspect = { sig, data }; twin?.selectBug(sig, calloutFor(bug, data)); }
+  } catch (e) {
+    if (ui.inspect?.sig === sig) ui.inspect = { sig, error: String(e?.message || e).replace(/^Error:\s*/, '') };
+  }
+  paintInspector();
+}
+
 function attachTwin() {
   const host = $('#twinHost');
   if (!host || twinFailed) return;
   try {
     if (!twin) {
       twin = createTwin({
-        onSelect: (id) => { ui.filter.unit = id; twin.setSelected(id); refreshTwinCaption(); rerenderList(); },
-        onHover: (stat, e) => {
+        onSelectUnit: (id) => { ui.filter.unit = id; twin.setSelectedUnit(id); refreshTwinCaption(); rerenderList(); },
+        onSelectBug: (sig, bug) => inspectBug(sig, bug),
+        onHover: (hit, e) => {
           const t = tip();
-          if (!stat) { t.classList.remove('show'); return; }
-          t.textContent = `${stat.label}: ${stat.total ? `${stat.total} bug${stat.total > 1 ? 's' : ''} (${stat.counts.regressed} regressed, ${stat.counts.open} open, ${stat.counts.fixed} fixed)` : 'no stored bugs'}`;
+          if (!hit) { t.classList.remove('show'); return; }
+          const st = hit.stat;
+          t.textContent = hit.bug
+            ? `${hit.bug.key || 'Bug'} · ${hit.bug.mnemonic} ${hit.bug.type} · ${STATE_LABEL[hit.bug.state] || ''}. Click to inspect.`
+            : `${st.label}: ${st.total ? `${st.total} bug${st.total > 1 ? 's' : ''} (${st.counts.regressed} regressed, ${st.counts.open} open, ${st.counts.fixed} fixed)` : 'no stored bugs'}`;
           t.classList.add('show');
           t.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 14}px)`;
         },
@@ -286,7 +367,9 @@ function attachTwin() {
     host.appendChild(twin.el);
     twin.resize();
     twin.setData(unitStats(ui.data.bugs));
-    twin.setSelected(ui.filter.unit);
+    twin.setSelectedUnit(ui.filter.unit);
+    if (ui.inspect) { twin.selectBug(ui.inspect.sig, calloutFor(ui.data.bugs.find((x) => x.sig === ui.inspect.sig) || {}, ui.inspect.data)); }
+    paintInspector();
     if (!host.dataset.ro && 'ResizeObserver' in window) { host.dataset.ro = '1'; new ResizeObserver(() => twin.resize()).observe(host); }
   } catch (e) {
     twinFailed = true;
@@ -312,9 +395,10 @@ document.addEventListener('click', (e) => {
   if (!el || !ui.data) return;
   if (el.dataset.act === 'refresh') { load(true); return; }
   if (el.dataset.act === 'close') { closeDetail(); return; }
+  if (el.dataset.act === 'insp-close') { inspectBug(null); return; }
   if (el.dataset.sig) { openDetail(el.dataset.sig); return; }
-  if (el.dataset.act === 'unit-clear') { ui.filter.unit = null; twin?.setSelected(null); refreshTwinCaption(); rerenderList(); return; }
-  if (el.dataset.act === 'clear') { ui.filter.mnemonic = null; ui.filter.type = null; ui.filter.unit = null; twin?.setSelected(null); refreshTwinCaption(); rerenderList(); return; }
+  if (el.dataset.act === 'unit-clear') { ui.filter.unit = null; twin?.setSelectedUnit(null); refreshTwinCaption(); rerenderList(); return; }
+  if (el.dataset.act === 'clear') { ui.filter.mnemonic = null; ui.filter.type = null; ui.filter.unit = null; twin?.setSelectedUnit(null); refreshTwinCaption(); rerenderList(); return; }
   if (el.dataset.state) { ui.filter.state = el.dataset.state; rerenderList(); return; }
   if (el.dataset.m) {
     const same = ui.filter.mnemonic === el.dataset.m && ui.filter.type === el.dataset.t;

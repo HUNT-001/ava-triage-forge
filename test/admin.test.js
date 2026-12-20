@@ -207,3 +207,33 @@ test('unitStats: every unit is listed, bugs sorted worst first, empty units say 
   assert.equal(u.lsu.worst, 'open');
   assert.equal(u.regfile.worst, 'none');
 });
+
+// ---- diagnose ----
+import { decodeInstr, bitDiff, diagnose } from '../src/core/diagnose.js';
+
+test('decodeInstr splits an R-type word into its fields', () => {
+  const d = decodeInstr('0x022095b3'); // mulh x11,x1,x2
+  assert.equal(d.fmt, 'R');
+  assert.equal(d.rd, 11); assert.equal(d.rs1, 1); assert.equal(d.rs2, 2);
+  assert.equal(d.funct3, 1); assert.equal(d.funct7, 1); assert.equal(d.opcode, 0x33);
+  assert.equal(decodeInstr('nope'), null);
+  assert.equal(decodeInstr('0x00000000'), null);
+});
+
+test('bitDiff lists the differing bits and names the pattern', () => {
+  const d = bitDiff('0x00000002', '0x00000000');
+  assert.deepEqual(d.bits, [1]);
+  assert.equal(d.pattern, 'ref-zero');
+  assert.equal(bitDiff('0x80000001', '0x00000001').pattern, 'sign');
+  assert.equal(bitDiff('-', '0x1'), null);
+});
+
+test('diagnose gives the expected value, the target register and hints', () => {
+  const r = diagnose({ type: 'REGMISMATCH', field: 'rd_val', mnemonic: 'mulh' },
+    { instr: '0x022095b3', disasm: 'mulh x11,x1,x2', pc: '0x0000100c', rtl_value: '0x00000002', iss_value: '0x00000000' });
+  assert.equal(r.unit, 'muldiv');
+  assert.equal(r.target, 'x11');
+  assert.match(r.summary, /x11 should be 0x00000000/);
+  assert.ok(r.hints.some((h) => /signedness/.test(h)));
+  assert.equal(diagnose(null, null), null);
+});
