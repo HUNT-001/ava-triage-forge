@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
   Box, Button, CodeBlock, DynamicTable, Heading, Inline, Label, Link, Lozenge, SectionMessage, Select, Spinner, Stack,
   Tab, TabList, TabPanel, Tabs, Text, useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { checklist, formatTime, issueSearchPath, sendSnippets } from '../core/admin.js';
+import { STORY_STEPS, nextStep } from '../core/story.js';
+import { POLL_MS, checklist, formatTime, issueSearchPath, sendSnippets, shouldPoll } from '../core/admin.js';
 
 const projectOption = (p) => ({ label: `${p.name} (${p.key})`, value: p.key });
 const spaceOption = (s) => ({ label: `${s.name} (${s.key})`, value: s.id, space: s });
@@ -54,10 +55,16 @@ function RunIssues({ keys }) {
   );
 }
 
+// A run that is still being processed shows dots, not zeros that look final.
+const wait = <Text>...</Text>;
+
 function Runs({ runs }) {
   const context = useProductContext();
   const columns = ['Run', 'Received', 'Status', 'Tests', 'New', 'Recurring', 'Regressed', 'Fixed', 'Issues', 'Sign-off'];
+  const working = runs.some((r) => r.inFlight);
   return (
+    <Stack space="space.100">
+      {working && <Text>Processing. This table updates by itself; press Refresh if it stops.</Text>}
     <DynamicTable
       caption="Recent runs"
       head={{ cells: columns.map((c) => ({ key: c, content: c })) }}
@@ -68,20 +75,24 @@ function Runs({ runs }) {
             ? <Link href={issueSearchPath(r.issues)} openNewTab>{r.run_id}</Link>
             : <Text>{r.run_id}</Text>,
           <Text>{formatTime(r.received_at, context?.locale, context?.timezone)}</Text>,
-          <Lozenge appearance={RUN_STATUS[r.status] || 'default'}>{r.status}</Lozenge>,
+          <Inline space="space.050" alignBlock="center">
+            <Lozenge appearance={RUN_STATUS[r.status] || 'default'}>{r.status}</Lozenge>
+            {r.inFlight && <Lozenge appearance="inprogress">processing</Lozenge>}
+          </Inline>,
           <Text>{String(r.reports)}</Text>,
-          count(r.new_count, 'new'),
-          count(r.recurring_count, 'inprogress'),
-          count(r.regressed_count, 'removed'),
-          count(r.fixed_count, 'success'),
-          <RunIssues keys={r.issues || []} />,
+          r.inFlight ? wait : count(r.new_count, 'new'),
+          r.inFlight ? wait : count(r.recurring_count, 'inprogress'),
+          r.inFlight ? wait : count(r.regressed_count, 'removed'),
+          r.inFlight ? wait : count(r.fixed_count, 'success'),
+          r.inFlight && !(r.issues || []).length ? wait : <RunIssues keys={r.issues || []} />,
           r.confluence_page_id
             ? <Link href={`/wiki/pages/viewpage.action?pageId=${r.confluence_page_id}`} openNewTab>Page</Link>
-            : <Text>-</Text>,
+            : <Text>{r.inFlight ? 'pending' : '-'}</Text>,
         ].map((content, i) => ({ key: String(i), content })),
       }))}
       emptyView="No runs yet"
     />
+    </Stack>
   );
 }
 
@@ -138,7 +149,11 @@ function App() {
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [newToken, setNewToken] = useState(null);
 
-  const load = async () => {
+  const polls = useRef(0);
+  const timer = useRef(null);
+
+  // `silent` is for the background re-read: a failed poll is not worth an error banner.
+  const load = async (silent = false) => {
     try {
       const s = await invoke('getState');
       setState(s);
@@ -146,7 +161,7 @@ function App() {
         setProject({ label: s.config.projectName ? `${s.config.projectName} (${s.config.projectKey})` : s.config.projectKey, value: s.config.projectKey });
       }
     } catch (e) {
-      setError(e.message);
+      if (!silent) setError(e.message);
     }
   };
 
@@ -162,6 +177,24 @@ function App() {
     load();
     search();
   }, []);
+
+  // While a run is being processed, re-read the table every few seconds, for a
+  // bounded time. Needs no cleanup: a pending timer is tracked in a ref, so a
+  // second one is never started, and a late one only re-reads the state.
+  useEffect(() => {
+    const runs = state?.runs || [];
+    if (!runs.some((r) => r.inFlight)) {
+      polls.current = 0;
+      return undefined;
+    }
+    if (!shouldPoll(runs, polls.current) || timer.current) return undefined;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      polls.current += 1;
+      load(true);
+    }, POLL_MS);
+    return undefined;
+  }, [state]);
 
   const run = async (name, fn) => {
     setBusy(name);
@@ -201,7 +234,17 @@ function App() {
   const sample = () => run('sample', async () => {
     const out = await invoke('loadSample');
     if (!out.ok) return setError(out.error);
-    setNotice(`Queued run ${out.run}: ${out.reports} reports, ${out.findings} findings. Issues appear in ${state.config.projectKey} within a minute; press Refresh to update the run table.`);
+    polls.current = 0;
+    setNotice(`Queued run ${out.run}: ${out.reports} reports, ${out.findings} findings. Issues appear in ${state.config.projectKey} within a minute and the run table below updates by itself.`);
+    await load();
+  });
+
+  const story = () => run('story', async () => {
+    const out = await invoke('loadStory');
+    if (!out.ok) return setError(out.error);
+    polls.current = 0;
+    const s = STORY_STEPS[out.step - 1];
+    setNotice(`${s.label}: ${s.hint}. Run ${out.run} is queued and the table below updates by itself.`);
     await load();
   });
 
@@ -273,11 +316,13 @@ function App() {
       </Section>
 
       <Section title="4. Try it">
-        <Text>Sends three real AVA reports (a mul write-back bug, a store address bug and a missed trap) through the same pipeline as a real post. Run it twice to see recurrences.</Text>
+        <Text>Sends four AVA reports (mul and mulh write-back bugs, a store address bug and a missed trap) through the same pipeline as a real post. Run it twice to see recurrences.</Text>
         <Inline space="space.100">
           <Button appearance="primary" isDisabled={!configured || busy === 'sample'} onClick={sample}>Load sample run</Button>
-          <Button isDisabled={Boolean(busy)} onClick={() => run('refresh', load)}>Refresh</Button>
+          <Button isDisabled={Boolean(busy)} onClick={() => { polls.current = 0; run('refresh', load); }}>Refresh</Button>
         </Inline>
+        <Text>Demo story: press the button three times to watch the same bugs get found, fixed and regress, with the sign-off flipping each time. Reset demo data first for a clean start.</Text>
+        <Button isDisabled={!configured || busy === 'story'} onClick={story}>{`Play demo story: ${STORY_STEPS[nextStep(state?.runs || []) - 1].label}`}</Button>
         <Runs runs={state?.runs || []} />
       </Section>
 

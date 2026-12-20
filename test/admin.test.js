@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TOKEN_PLACEHOLDER, checklist, formatTime, issueSearchPath, sendSnippets } from '../src/core/admin.js';
+import { MAX_POLLS, TOKEN_PLACEHOLDER, checklist, formatTime, issueSearchPath, runInFlight, sendSnippets, shouldPoll, withProgress } from '../src/core/admin.js';
 
 const done = (state) => checklist(state).filter((i) => i.done).map((i) => i.id);
 
@@ -36,4 +36,35 @@ test('times are shown in the viewer zone', () => {
   assert.match(formatTime('2026-12-10T02:03:00Z', 'en_US', 'Asia/Kolkata'), /Dec 10, 2026.*7:33/);
   assert.match(formatTime('2026-12-10T02:03:00Z', 'en_US', 'Not/AZone'), /2026/);
   assert.equal(formatTime(null), '-');
+});
+
+test('a run with queue events waiting is in flight', () => {
+  assert.equal(runInFlight({ run_id: 'a' }, { pending: 2 }), true);
+  assert.equal(runInFlight({ run_id: 'a', received_at: '2020-01-01T00:00:00Z' }, { pending: 0 }), false);
+});
+
+test('without a Confluence space a processed run is never waiting for a page', () => {
+  const run = { received_at: new Date().toISOString() };
+  assert.equal(runInFlight(run, { pending: 0, spaceConfigured: false }), false);
+});
+
+test('with a space, a young processed run still waits for its page, an old or paged one does not', () => {
+  const now = Date.parse('2026-12-19T12:00:00Z');
+  const opts = { pending: 0, spaceConfigured: true, now };
+  assert.equal(runInFlight({ received_at: '2026-12-19T11:58:00Z' }, opts), true);
+  assert.equal(runInFlight({ received_at: '2026-12-19T11:50:00Z' }, opts), false);
+  assert.equal(runInFlight({ received_at: '2026-12-19T11:58:00Z', confluence_page_id: '5' }, opts), false);
+  assert.equal(runInFlight({ received_at: 'not a date' }, opts), false);
+});
+
+test('withProgress marks only the runs with pending tests', () => {
+  const out = withProgress([{ run_id: 'r1' }, { run_id: 'r2' }], { r1: 3 });
+  assert.deepEqual(out.map((r) => r.inFlight), [true, false]);
+});
+
+test('polling stops when nothing is in flight or after the cap', () => {
+  assert.equal(shouldPoll([{ inFlight: true }], 0), true);
+  assert.equal(shouldPoll([{ inFlight: false }], 0), false);
+  assert.equal(shouldPoll([], 0), false);
+  assert.equal(shouldPoll([{ inFlight: true }], MAX_POLLS), false);
 });

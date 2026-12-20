@@ -127,3 +127,30 @@ export function formatTime(iso, locale, timeZone) {
     return new Intl.DateTimeFormat(undefined, options).format(d); // unknown locale or zone
   }
 }
+
+// How long the admin page keeps re-reading a run table that still has runs in
+// flight, so an abandoned or stuck run never polls for ever.
+export const POLL_MS = 4000;
+export const MAX_POLLS = 45;
+// A run whose sign-off page has not been written yet counts as in flight only
+// while it is this young; older runs without a page never got one.
+const PAGE_WAIT_MS = 5 * 60 * 1000;
+
+// Is a run still being worked on? `pending` is how many of its tests still have
+// queue events waiting. With a Confluence space picked, a run that has been
+// processed but has no page yet is also in flight, for a few minutes.
+export function runInFlight(run, { pending = 0, spaceConfigured = false, now = Date.now() } = {}) {
+  if (pending > 0) return true;
+  if (!spaceConfigured || run.confluence_page_id) return false;
+  const age = now - Date.parse(run.received_at);
+  return Number.isFinite(age) && age >= 0 && age < PAGE_WAIT_MS;
+}
+
+// Marks each run `inFlight`. Only the newest runs can be in flight, so the
+// caller looks up `pendingByRun` for those alone.
+export const withProgress = (runs, pendingByRun = {}, opts = {}) => runs.map((r) => ({
+  ...r,
+  inFlight: runInFlight(r, { ...opts, pending: Number(pendingByRun[r.run_id]) || 0 }),
+}));
+
+export const shouldPoll = (runs = [], polls = 0) => polls < MAX_POLLS && runs.some((r) => r.inFlight);

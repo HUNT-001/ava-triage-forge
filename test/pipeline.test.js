@@ -406,3 +406,24 @@ test('without a Confluence space nothing is written and nothing breaks', async (
   await w.drain();
   assert.equal(w.issues.size, 1);
 });
+
+test('the demo story: four tests found, fixed, then regressed', async () => {
+  const { cleanReport, storyReports } = await import('../src/core/story.js');
+  const w = world();
+  const samples = ['reg', 'reg_mulh', 'mem', 'trap'].map(fixture);
+  const play = async (n, id) => {
+    for (const r of storyReports(n, samples)) await w.post(r, id);
+    await w.drain();
+    return JSON.parse((await status(w, id)).body);
+  };
+  const s1 = await play(1, 'sample-story-1-a');
+  assert.deepEqual([s1.new, s1.fixed, s1.regressed], [4, 0, 0]);
+  const s2 = await play(2, 'sample-story-2-a');
+  assert.deepEqual([s2.new, s2.fixed, s2.regressed], [0, 4, 0]);
+  assert.ok([...w.findings.values()].every((f) => f.state === 'fixed'));
+  const s3 = await play(3, 'sample-story-3-a');
+  assert.deepEqual([s3.new, s3.fixed, s3.regressed], [0, 0, 4]);
+  assert.ok([...w.findings.values()].every((f) => f.state === 'regressed'));
+  assert.equal(w.issues.size, 4, 'one issue per bug the whole way through');
+  assert.equal(cleanReport(samples[0]).passed, true);
+});

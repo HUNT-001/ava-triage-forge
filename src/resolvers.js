@@ -5,6 +5,8 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { webTrigger } from '@forge/api';
 import { getConfig, rotateToken, saveConfig, tokenMeta } from './config.js';
+import { withProgress } from './core/admin.js';
+import { nextStep, storyReports, storyRunId } from './core/story.js';
 import { TriageError } from './core/triage.js';
 import * as db from './db.js';
 import * as jira from './jira.js';
@@ -29,6 +31,11 @@ resolver.define('getState', async () => {
     runs = await db.recentRuns(10);
     const issues = await db.issuesForRuns(runs.map((r) => r.run_id));
     runs = runs.map((r) => ({ ...r, issues: issues[r.run_id] || [] }));
+    // Only the newest runs can still be queued; one cheap query each.
+    const pending = Object.fromEntries(await Promise.all(
+      runs.slice(0, 3).map(async (r) => [r.run_id, await db.pendingTests(r.run_id)]),
+    ));
+    runs = withProgress(runs, pending, { spaceConfigured: Boolean(config.spaceId) });
   } catch (e) {
     console.warn('could not read runs', e.message);
   }
@@ -75,6 +82,21 @@ resolver.define('loadSample', async () => {
     const results = [];
     for (const r of SAMPLE_REPORTS) results.push(await ingestReport(JSON.stringify(r), runId));
     return { ok: true, run: runId, reports: results.length, findings: results.reduce((n, r) => n + r.findings, 0) };
+  } catch (e) {
+    if (e instanceof TriageError) return { ok: false, error: e.message };
+    throw e;
+  }
+});
+
+// One step of the demo story (found, fixed, regressed), through the real ingest path.
+resolver.define('loadStory', async () => {
+  await requireAdmin();
+  const step = nextStep(await db.recentRuns(1));
+  const runId = storyRunId(step, defaultRunId().slice(4));
+  try {
+    const results = [];
+    for (const r of storyReports(step, SAMPLE_REPORTS)) results.push(await ingestReport(JSON.stringify(r), runId));
+    return { ok: true, run: runId, step, reports: results.length, findings: results.reduce((n, r) => n + r.findings, 0) };
   } catch (e) {
     if (e instanceof TriageError) return { ok: false, error: e.message };
     throw e;
