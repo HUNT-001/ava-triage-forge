@@ -3,7 +3,8 @@
 // No inline styles anywhere: Forge's CSP blocks them, so colour and size come from
 // classes and SVG attributes.
 import { invoke, router, view } from '@forge/bridge';
-import { bugRows, formatTime, lifecycle, readiness } from '../../../src/core/admin.js';
+import { bugRows, formatTime, lifecycle, readiness, unitOf, unitStats } from '../../../src/core/admin.js';
+import { createTwin } from './twin.js';
 
 const COLORS = { New: '#1D7AFC', Recurring: '#F5A623', Regressed: '#C9372C', Fixed: '#22A06B' };
 const STATE_COLORS = { regressed: '#C9372C', open: '#F5A623', fixed: '#22A06B' };
@@ -13,7 +14,7 @@ const SPARK = { open: '#F5A623', regressed: '#C9372C', fixed: '#22A06B', runs: '
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (sel) => document.querySelector(sel);
 
-const ui = { detail: null, data: null, filter: { state: 'all', mnemonic: null, type: null }, first: true, signature: '', error: '', updated: null };
+const ui = { detail: null, data: null, filter: { state: 'all', mnemonic: null, type: null, unit: null }, first: true, signature: '', error: '', updated: null };
 
 // ---------- small SVG pieces ----------
 function spark(values, color) {
@@ -136,6 +137,18 @@ function charts(r) {
     <section class="card"><h2>Bugs by state</h2>${total ? `<div class="donutwrap">${donut(r.split, total)}<ul class="dl">${dl}</ul></div>` : '<p class="hint">No bugs yet.</p>'}</section></div>`;
 }
 
+function twinCaption() {
+  const sel = ui.filter.unit ? unitStats([]).find((u) => u.id === ui.filter.unit) : null;
+  return sel ? `Showing ${esc(sel.label)} <button class="chip on" data-act="unit-clear">Clear</button>` : 'Drag to rotate · click a unit to filter the bug list';
+}
+
+function twinCard() {
+  return `<section class="card twin-card"><h2>Digital twin: where the bugs sit on the core</h2>
+    <div class="legend"><span><i class="lg-Regressed"></i>Regressed</span><span><i class="lg-Recurring"></i>Open</span><span><i class="lg-Fixed"></i>Fixed</span><span class="grow"></span><span id="twinCap">${twinCaption()}</span></div>
+    <div id="twinHost" class="twin-host"></div>
+    <div class="hint">One cube is one bug, placed on the unit that runs its instruction (read from the instruction and mismatch type). A unit with no cubes has no stored bug; that is not proof it was covered.</div></section>`;
+}
+
 function worst(list) {
   return list.some((b) => b.state === 'regressed') ? 'regressed' : list.some((b) => b.state === 'open') ? 'open' : 'fixed';
 }
@@ -157,7 +170,7 @@ function heat(bugs) {
 
 function visible(bugs) {
   const f = ui.filter;
-  return bugs.filter((b) => (f.state === 'all' || b.state === f.state) && (!f.mnemonic || (b.mnemonic === f.mnemonic && b.type === f.type)));
+  return bugs.filter((b) => (f.state === 'all' || b.state === f.state) && (!f.mnemonic || (b.mnemonic === f.mnemonic && b.type === f.type)) && (!f.unit || unitOf(b) === f.unit));
 }
 
 function table(bugs) {
@@ -165,7 +178,7 @@ function table(bugs) {
   const chip = (id, label, n) => `<button class="chip ${ui.filter.state === id ? 'on' : ''}" data-state="${id}">${label}<span class="k">${n}</span></button>`;
   const { rows, more } = bugRows(visible(bugs), 12);
   const body = rows.map((b) => `<tr><td><button class="keybtn" data-sig="${esc(b.sig)}">${esc(b.key)}</button> <a class="ext" data-key="${esc(b.key)}" title="Open ${esc(b.key)} in Jira" aria-label="Open ${esc(b.key)} in Jira">&#8599;</a></td><td><span class="type">${esc(b.type)}</span></td><td class="mono">${esc(b.mnemonic)}</td><td><span class="pill ${esc(b.state)}">${esc(STATE_LABEL[b.state])}</span></td><td>${esc(b.hits)}x</td></tr>`).join('');
-  const clear = ui.filter.mnemonic ? `<button class="chip" data-act="clear">Clear cell filter: ${esc(ui.filter.mnemonic)}</button>` : '';
+  const clear = ui.filter.mnemonic || ui.filter.unit ? `<button class="chip" data-act="clear">Clear filter: ${esc(ui.filter.unit ? (unitStats([]).find((u) => u.id === ui.filter.unit)?.label || ui.filter.unit) : ui.filter.mnemonic)}</button>` : '';
   return `<section class="card" id="tableCard"><h2>Bug list</h2><div class="chips">${chip('all', 'All', bugs.length)}${chip('regressed', 'Regressed', count('regressed'))}${chip('open', 'Open', count('open'))}${chip('fixed', 'Fixed', count('fixed'))}${clear}</div>
     ${rows.length ? `<table class="tbl"><thead><tr><th>Issue</th><th>Type</th><th>Instruction</th><th>State</th><th>Seen</th></tr></thead><tbody>${body}</tbody></table>${more ? `<div class="more">and ${more} more in Jira</div>` : ''}` : '<p class="hint">Nothing matches this filter.</p>'}</section>`;
 }
@@ -224,9 +237,10 @@ function render() {
   const r = readiness(runs, bugs);
   const s = seriesOf(runs);
   const err = ui.error ? `<div class="err">${esc(ui.error)}</div>` : '';
-  $('#app').innerHTML = `${header()}${err}${runs.length ? `<div class="grid g-hero">${gate(r)}${pipeline(r)}</div>${kpis(r, s)}${impactStrip(ui.data.impact)}${charts(r)}<div class="grid g-lower">${heat(bugs)}${table(bugs)}</div>` : emptyState()}
+  $('#app').innerHTML = `${header()}${err}${runs.length ? `<div class="grid g-hero">${gate(r)}${pipeline(r)}</div>${kpis(r, s)}${impactStrip(ui.data.impact)}${twinCard()}${charts(r)}<div class="grid g-lower">${heat(bugs)}${table(bugs)}</div>` : emptyState()}
     <div class="foot">Read-only view of the data AVA Triage keeps. Setup and the demo story live on the AVA Triage page.</div>`;
   paintDynamic();
+  attachTwin();
   paintDetail();
   if (ui.first) countUp();
   ui.first = false;
@@ -251,6 +265,40 @@ function countUp() {
   });
 }
 
+let twin = null;
+let twinFailed = false;
+function attachTwin() {
+  const host = $('#twinHost');
+  if (!host || twinFailed) return;
+  try {
+    if (!twin) {
+      twin = createTwin({
+        onSelect: (id) => { ui.filter.unit = id; twin.setSelected(id); refreshTwinCaption(); rerenderList(); },
+        onHover: (stat, e) => {
+          const t = tip();
+          if (!stat) { t.classList.remove('show'); return; }
+          t.textContent = `${stat.label}: ${stat.total ? `${stat.total} bug${stat.total > 1 ? 's' : ''} (${stat.counts.regressed} regressed, ${stat.counts.open} open, ${stat.counts.fixed} fixed)` : 'no stored bugs'}`;
+          t.classList.add('show');
+          t.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 14}px)`;
+        },
+      });
+    }
+    host.appendChild(twin.el);
+    twin.resize();
+    twin.setData(unitStats(ui.data.bugs));
+    twin.setSelected(ui.filter.unit);
+    if (!host.dataset.ro && 'ResizeObserver' in window) { host.dataset.ro = '1'; new ResizeObserver(() => twin.resize()).observe(host); }
+  } catch (e) {
+    twinFailed = true;
+    host.innerHTML = '<p class="hint">The 3D view needs WebGL, which this browser did not provide. Everything else works.</p>';
+  }
+}
+
+function refreshTwinCaption() {
+  const c = $('#twinCap');
+  if (c) c.innerHTML = twinCaption();
+}
+
 function rerenderList() {
   const bugs = ui.data.bugs;
   const h = $('#heatCard'); const t = $('#tableCard');
@@ -265,7 +313,8 @@ document.addEventListener('click', (e) => {
   if (el.dataset.act === 'refresh') { load(true); return; }
   if (el.dataset.act === 'close') { closeDetail(); return; }
   if (el.dataset.sig) { openDetail(el.dataset.sig); return; }
-  if (el.dataset.act === 'clear') { ui.filter.mnemonic = null; ui.filter.type = null; rerenderList(); return; }
+  if (el.dataset.act === 'unit-clear') { ui.filter.unit = null; twin?.setSelected(null); refreshTwinCaption(); rerenderList(); return; }
+  if (el.dataset.act === 'clear') { ui.filter.mnemonic = null; ui.filter.type = null; ui.filter.unit = null; twin?.setSelected(null); refreshTwinCaption(); rerenderList(); return; }
   if (el.dataset.state) { ui.filter.state = el.dataset.state; rerenderList(); return; }
   if (el.dataset.m) {
     const same = ui.filter.mnemonic === el.dataset.m && ui.filter.type === el.dataset.t;
