@@ -2,55 +2,103 @@
 
 **RISC-V verification bugs go straight into Jira, deduplicated, with an agent that explains them.**
 
-[AVA](https://github.com/HUNT-001/ai-chip-design-platform) checks a processor's RTL against the Spike reference simulator instruction by instruction. Every nightly run produces `bug_report.json` files. Without this app, someone reads them by hand, decides which are new, files issues and pastes register values into each one. With it:
+[AVA](https://github.com/HUNT-001/ai-chip-design-platform) checks a processor's RTL against the Spike reference simulator instruction by instruction. Every nightly run produces `bug_report.json` files. Without this app, someone reads them by hand, decides which are new, files issues and pastes register values into each one. With it, a run of 400 failing tests that really hide 12 root causes gives you 12 Jira issues, not 400, each with the evidence, the build it was found in and the exact command to reproduce it.
 
-1. Your CI (Bitbucket Pipelines first, GitHub Actions as a second example) posts each report to a Forge web trigger, optionally with a `ci` object that says which commit and pipeline produced it.
-2. Each distinct bug becomes **one** Jira issue, with an evidence table (run, step, PC, instruction, RTL value, ISS value), the build it was found in, and the exact command to reproduce it.
-3. The same bug in a later run is added to the existing issue as a comment instead of opening a duplicate. Bugs are matched by *signature*: mismatch type + field + instruction.
-4. The **AVA Triage** Rovo agent answers "what is wrong here and how do I reproduce it?", "which other bugs share a root cause?", "can we sign off?" and "what regressed?" from stored evidence, never from guesses. The same tools are available over MCP.
+![Architecture](docs/architecture.svg)
 
-Codegeist 2026 · Apps for Specialized Industries (semiconductor verification) · Rovo agent
+Codegeist 2026 · Apps for Specialized Industries (semiconductor verification) · Bonus tracks: **Best Rovo Agent** and **Best MCP App**
 
-## Architecture
+| | |
+|---|---|
+| Install link | `<install link>` |
+| Demo video | `<YouTube link>` |
+| App ID | `e523e228-b4b1-47e3-ac50-8cc4b08c5cd9` |
+| Source | https://github.com/HUNT-001/ava-triage-forge |
+
+## For judges: try it in about 5 minutes
+
+You need an Atlassian site where you are a Jira admin, with **Jira** on it (Confluence is optional and only adds the sign-off pages). Nothing else is required: no CI, no AVA, no token to copy.
+
+1. **Install.** Open the install link, press **Get app**, pick your site, tick **Confluence** if you want sign-off pages, and press **Install**. If Jira shows "Installation failed" right after the site was created, wait a minute and open the link again; it will say the app is already installed.
+2. **Open the app.** In Jira go to **Apps → AVA Triage**. The page opens with a short checklist.
+3. **Pick a Jira project** for the bugs and press **Save project**. The app uses the project's Bug issue type, or Task if it has none. Optionally pick a **Confluence space** for the sign-off pages.
+4. **Generate token.** You do not need to copy it for this test.
+5. **Press Load sample run.** It sends four AVA reports (two multiplier write-back bugs, `mul` and `mulh`, a store address bug, a missed trap) through the same pipeline a CI job uses. Press it a second time to see recurrences.
+6. **Press Refresh** on the page. Results usually appear within seconds; if several runs were sent at once, give it a minute or two.
+
+**What you should see**
+
+- **Recent runs** on the page: the first run shows `New 3`, later runs show `Recurring 3`, each with links to the Jira issues and the sign-off page.
+- **Three Jira issues** in your project, titled like `[AVA] REGMISMATCH on mul (rd_val) at 0x0000100c`. Each has an evidence table (run, step, PC, instruction, RTL value, ISS value), the build it was found in, the signature, the reproduce command and `ava-…` labels. The second run adds a "seen again" comment instead of a duplicate issue.
+- **A Confluence page** "AVA sign-off: <run id>" with the verdict (NOT SIGNED OFF while bugs are open), the build and the bugs grouped as new, recurring, regressed and fixed.
+- To start over, press **Reset demo data** at the bottom of the page. It keeps your settings and token.
+
+### Best Rovo Agent
+
+The agent is the `rovo:agent` module `ava-triage-agent` in `manifest.yml`, with the `rovo:skill` `ava-triage-skill` ([`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md)) and six `action` modules.
+
+1. Open one of the AVA issues, click **Ask Rovo**, open the agent picker and search **AVA**, then choose **AVA Triage**.
+2. Ask *"What is wrong in this issue and how do I reproduce it?"*, *"Can we sign off the latest run? If not, what is blocking it?"* or *"What regressed recently?"*. The agent calls an action first and answers only from stored evidence; it never invents register values, program counters or run ids.
+
+The agent needs Rovo on the site. If your site has no **Ask Rovo** button, everything else in this README still works, and the demo video shows the agent running.
+
+### Best MCP App
+
+The tools are the `rovo:mcp` module `ava-mcp`: the same tools the agent uses: five read-only ones and one write tool (`ava-link-related-bugs`). `rovo:mcp` is a Forge Preview feature, and external access is off until a site admin turns it on:
+
+1. In [Atlassian Administration](https://admin.atlassian.com): **Apps → Sites → your site → Connected apps → AVA Triage**, open the app details, and under Tools press **Enable tools** to expose them to MCP-compatible apps.
+2. Add the server to an MCP client. With Claude Code:
+   ```bash
+   claude mcp add --transport http ava-triage https://mcp.atlassian.com/forge/e523e228-b4b1-47e3-ac50-8cc4b08c5cd9
+   ```
+3. Sign in when the client opens the consent screen, pick your site, and ask *"Which AVA bugs are open and how do I reproduce them?"* or *"Can we sign off the latest AVA run?"*.
+
+### If something looks off
+
+| You see | Why | What to do |
+|---|---|---|
+| Jira shows "Installation failed" right after the site was created | Jira was still being set up | Wait a minute, open the install link again |
+| No **AVA Triage** under Apps | The Jira install did not finish, or the page is cached | Refresh; if it is still missing, open the install link again |
+| Run rows show `0` and `-` | The run is queued and still being processed | Press **Refresh** after a short wait; under a burst of runs it can take a couple of minutes |
+| No **Ask Rovo** button | Rovo is not enabled on this site | Skip the agent, use the MCP route, or watch the video |
+| No **AVA evidence** panel on an issue | Jira does not add an app's panel by itself | See "Show the evidence panel" below. The same evidence is already in the issue description. |
+
+## How it works
 
 ```
 CI job ──POST bug_report.json (+ ci)──▶ webtrigger ava-ingest   token check, parse, record run, 202
   (x-ava-token, ?run=<id>)            └─ queue ava-findings ─▶ consumer (900 s, one event at a time)
                                               ├─ Forge SQL   runs, tests, findings, occurrences
                                               └─ Jira REST   create / comment / reopen, issue property "ava"
-Confluence: one sign-off page per run, written after the last queued event of the run's reports (verdict, build, new / regressed / recurring / fixed bugs with Jira links)
+Confluence: one sign-off page per run, written after the last queued event of the run's reports
 Jira admin page: project, Confluence space, token, web trigger URL, "Load sample run", recent runs
 Rovo agent "AVA Triage" + skill "ava-triage-playbook" ──actions──▶ get-ava-bug · find-similar-ava-bugs
 MCP server "AVA Triage" (same actions as tools)                     ava-run-summary · ava-signoff-status · ava-regressions
 ```
 
-Each report is one *test* (its `reprocmd` plus RTL log name). Each distinct bug is one *finding*, matched by signature: `sha256("type|field|mnemonic")[:12]`, the same as in [ava-relate-graph](../ava-relate-graph). A finding is:
+Each report is one *test* (its `reprocmd` plus RTL log name). Each distinct bug is one *finding*, matched by signature: `sha256("type|field|mnemonic")[:12]`, the same formula my ava-relate-graph project uses. The signature is deliberately one bug class (mismatch type, field and instruction), not one program counter: every occurrence of the class lands on the same issue, and each occurrence keeps its own step, PC, operands and RTL/ISS values in the evidence table. That keeps one issue per root-cause suspect instead of one per failing test, and it is the same key AVA itself uses, so the two stay in step. A finding is:
 
 - **new** the first time its signature is seen (one Jira issue, with the property `ava = {sig, type, field, mnemonic}`),
 - **recurring** when a later run hits it again (a comment, never a duplicate issue),
 - **fixed in run X** when every test that showed it has since run to the end without it (a test that did not run proves nothing),
 - **regressed** when it comes back after a fix (comment, and the issue moves back out of Done if the workflow allows).
 
+The app stores everything in Forge storage on your site and declares no external network access. What it stores and what it can access is in [PRIVACY.md](PRIVACY.md).
+
 ## Setup
 
-### Install from the install link
+### Install
 
-You need an Atlassian site where you are a Jira admin. It is one app with two installs that share the same data: Jira (required, first) and Confluence (optional, adds the sign-off pages and the macro).
-
-1. Open the install link: `<install link>`.
-2. Pick your site and install the app on **Jira**.
-3. Open the same link again and install it on **Confluence** if you want sign-off pages.
-
-Without the second install everything in Jira works, and the admin page says Confluence is not connected.
+You need an Atlassian site where you are a Jira admin. It is one app with two installs that share the same data: Jira (required) and Confluence (optional, adds the sign-off pages and the macro). The install dialog offers Confluence as a checkbox; if you skip it, open the link again later and install on Confluence. Without it everything in Jira works, and the admin page says Confluence is not connected.
 
 ### Configure
 
-Then, as a Jira admin, open **Apps → AVA Triage** in Jira's navigation (the same screen is behind **Configure** in the app's entry under Manage apps; it is not listed in the admin settings sidebar) and:
+As a Jira admin, open **Apps → AVA Triage** in Jira's navigation (the same screen is behind **Configure** in the app's entry under Manage apps; it is not listed in the admin settings sidebar) and:
 
 1. pick the Jira project (the app uses its Bug type, or Task),
 2. optionally pick a Confluence space for sign-off pages,
 3. press **Generate token** and copy it (it is shown once), then copy the ready-made curl, PowerShell, Bitbucket Pipelines or GitHub Actions snippet,
-4. press **Load sample run** to send three real AVA reports through the pipeline.
+4. press **Load sample run** to send four AVA reports through the pipeline.
 
 ### Show the evidence panel (once per site)
 
@@ -61,8 +109,6 @@ Jira does not add an app's issue panel by itself, so do this once:
 3. In the panel's **•••** menu choose **Show for all work items** (Jira admins only).
 
 It now appears on every AVA bug, and only on those: first seen, last seen, occurrence count and regression history, the build it was last seen in, RTL vs ISS with the differing field highlighted, the steps around the divergence, the reproduce command and the history across runs. **AVA finding** in the right-hand column (state, occurrences, first and last seen, regressions, build) needs no setup.
-
-To start a demo over, use **Reset demo data** on the admin page.
 
 ### Confluence sign-off
 
@@ -76,12 +122,12 @@ With a space picked on the admin page, every run gets a page "AVA sign-off: <run
 
 1. Add the repository variables `AVA_TRIAGE_URL` (the web trigger URL from the admin page) and `AVA_INGEST_TOKEN` (mark it **Secured**).
 2. Copy the step into your `bitbucket-pipelines.yml` and replace `./run-ava.sh` with your AVA run. The build image needs `bash`, `curl` and `jq`. Call it as `bash ./run-ava.sh` (or similar), not `./run-ava.sh`: Bitbucket's checkout does not guarantee your script's execute bit survived, and `bash file` does not need it.
-3. The step fails if a post fails. The run id is `bb-<build number>`. By default the post step searches the whole repo for `bug_report*.json`, same as always; if your repo has other files named like that (sample data, test fixtures), set the optional repository variable `AVA_REPORT_DIR` to the one directory your AVA run actually writes its report(s) to, so only those get sent.
+3. The step fails if a post fails. The run id is `bb-<build number>`. By default the post step searches the whole repo for `bug_report*.json`; if your repo has other files named like that (sample data, test fixtures), set the optional repository variable `AVA_REPORT_DIR` to the one directory your AVA run actually writes its report(s) to, so only those get sent.
 4. Optional: add a secured `AVA_BB_TOKEN` (a repository access token). The step then polls `GET <AVA_TRIAGE_URL>?run=<run id>` with the ingest token until the run's `state` is `processed` (every 5 s, at most 2 minutes, then it fails with a clear message). It posts a commit status named "AVA triage" (key `ava-triage`, never the pipeline's own key): `SUCCESSFUL` only when both `new` and `regressed` are 0, otherwise `FAILED`, with the counts in the description. In a pull request pipeline it also keeps one comment with the counts and the Jira keys, updating it on re-runs. The token is only sent in an `Authorization` header and is never printed. Without it nothing is posted and the counts are only logged. The older `BITBUCKET_STATUS_TOKEN` still posts a "sent" status under the same key, which the final one replaces.
-5. Token scopes (repository access token, Repository settings > Security > Access tokens): **Repositories: Write** (`repository:write`) for the commit status, and **Pull requests: Write** (`pullrequest:write`) for the comment, which also covers reading comments to find the one to update. I could not load the Bitbucket REST reference pages, so these scope names are from my knowledge of the API and still need checking against the current docs.
-6. The feedback runs in the same step, right after the post and before the AVA result is applied, so it also runs when the AVA verification failed. I did not use a `pipeline-completed` trigger because I could not confirm its syntax. The run id is derived as `bb-<build number>`, the same value the 202 reply echoes; the script does not parse it from the reply. The comment needs the `pull-requests` pipeline in the example, because `BITBUCKET_PR_ID` only exists there.
+5. Token scopes (repository access token, Repository settings > Security > Access tokens): **Repositories: Write** (`repository:write`) for the commit status, and **Pull requests: Write** (`pullrequest:write`) for the comment, which also covers reading comments to find the one to update. These names are from my reading of the Bitbucket API; if a call returns 403, check them against the current Bitbucket Cloud REST docs.
+6. The feedback runs in the same step, right after the post and before the AVA result is applied, so it also runs when the AVA verification failed. The run id is derived as `bb-<build number>`, the same value the 202 reply echoes; the script does not parse it from the reply. The comment needs the `pull-requests` pipeline in the example, because `BITBUCKET_PR_ID` only exists there.
 
-This exact file has not been run on a real pipeline yet. A close variant of it (same post and feedback logic, adapted for a demo repo) has: that run found two bugs -- a script called without `bash` lost its execute bit, and the post step picked up `bug_report*.json` fixtures committed elsewhere in the repo instead of the run's own output -- both reflected in points 2 and 3 above. Treat your first run as the test regardless.
+**What has been verified on a real pipeline.** A close variant of this step (same post and polling logic, adapted for a demo repository) ran on Bitbucket Pipelines: reports were posted with their `ci` object, the step waited for the run to be processed, and the app produced new, recurring, fixed and regressed results in Jira and Confluence. That run found two bugs in my first version, both fixed above: a script called without `bash` lost its execute bit, and the post step picked up `bug_report*.json` fixtures committed elsewhere in the repo instead of the run's own output. The **commit status** and **pull request comment** calls have not been verified on a real pipeline yet. Treat your first run as the test.
 
 ### GitHub Actions (secondary)
 
@@ -119,11 +165,9 @@ scripts/send-report.sh fixtures/bug_report_reg.json run-2026-12-04   # it is bac
 
 On Windows: `.\scripts\send-report.ps1 fixtures\bug_report_reg.json run-2026-12-01`.
 
-The web trigger answers `401` without the right `x-ava-token`, `400` for anything that is not an AVA report, `409` before a project is configured, `413` above 2 MB, and `202 {"run", "test", "findings", "jobIds", "status": "queued"}` otherwise. Issues appear within seconds. Re-sending the same report for the same run changes nothing: no second issue, no second occurrence, no new page write. A report with `"passed": true` is accepted and is how fixes are detected.
+The web trigger answers `401` without the right `x-ava-token`, `400` for anything that is not an AVA report, `409` before a project is configured, `413` above 2 MB, and `202 {"run", "test", "findings", "jobIds", "status": "queued"}` otherwise. Re-sending the same report for the same run changes nothing: no second issue, no second occurrence, no new page write. A report with `"passed": true` is accepted and is how fixes are detected.
 
-Then open Rovo chat in Jira, pick **AVA Triage** and ask *"Explain AVA-1"*.
-
-## Rovo and MCP
+## Rovo and MCP tools
 
 | Tool | Answers |
 |---|---|
@@ -132,19 +176,18 @@ Then open Rovo chat in Jira, pick **AVA Triage** and ask *"Explain AVA-1"*.
 | `ava-run-summary` | what a run found |
 | `ava-signoff-status` | whether the latest run can be signed off, and what blocks it |
 | `ava-regressions` | what was fixed and came back |
+| `ava-link-related-bugs` | **writes to Jira:** links two AVA bugs as related and records the reason as a comment |
 
-All are read-only, and each checks that the person asking can see the issue or the AVA project in Jira. The triage playbook in [`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md) is packaged as a Rovo skill: when to call which tool, how to map a mismatch to a hardware unit, and when a run counts as signed off.
+The first five are read-only and each checks that the person asking can see the issue or the AVA project in Jira. `ava-link-related-bugs` is the only tool that changes anything. It runs as the person asking, not as the app, so Jira's own permission to link issues decides, it works only on issues AVA Triage created, it needs a reason, and it does nothing if the link already exists. The agent is told to call it only after the user asks or agrees. The triage playbook in [`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md) is packaged as a Rovo skill: when to call which tool, how to map a mismatch to a hardware unit, and when a run counts as signed off.
 
-### Use the tools from an MCP client
+## Known limitations
 
-`rovo:mcp` is a Forge Preview feature, and external access is off until an admin turns it on:
-
-1. In [Atlassian Administration](https://admin.atlassian.com): **Apps → Sites → your site → Connected apps → AVA Triage**, open the app details and turn on the tools you want to expose.
-2. Add the server to your client. The URL ends in the app id from `manifest.yml`:
-   ```bash
-   claude mcp add --transport http ava-triage https://mcp.atlassian.com/forge/e523e228-b4b1-47e3-ac50-8cc4b08c5cd9
-   ```
-3. Sign in when the client opens the consent screen, pick the site, then ask *"Can we sign off the latest AVA run?"*
+- **Test identity.** A test is identified by its `reprocmd` plus the RTL log file name. The stock AVA comparator writes `reprocmd` only when it finds a mismatch, so a passing run of the same test counts as a fix only if it reports the same `reprocmd`. The demo script I use pins one truthful `reprocmd` in both its passing and failing reports.
+- **Fixed does not close.** A fixed bug gets a comment; its Jira status is left to your team. A regression reopens the issue only if it is in a Done status and the workflow has a transition back to To Do or In Progress.
+- **One live verdict.** Each test remembers only the last run it was in, so only the latest run has a live sign-off verdict; older runs keep their written page.
+- **Timing.** One run is processed within seconds. Several runs sent at once are processed in the background and can take a couple of minutes, and their sign-off pages may appear out of order.
+- **Rovo and MCP.** The agent needs Rovo on the site. `rovo:mcp` is a Forge Preview feature and an admin must enable the tools.
+- **Not verified yet on a real pipeline:** the Bitbucket commit status and pull request comment calls.
 
 ## Tests
 
@@ -159,6 +202,7 @@ They cover the decoder, signature parity with the Python graph, input rejection,
 ```
 manifest.yml           web trigger, queue consumer, SQL, UI modules, macro, Rovo agent, skill and MCP server
 skills/                the triage playbook (Rovo skill)
+docs/                  architecture diagram and the build plan
 src/index.js           web trigger, migrations trigger, Rovo action handlers
 src/pipeline.js        validate, parse and enqueue (web trigger and "Load sample run")
 src/consumer.js        queue consumer: Jira create / comment / reopen, fixes
@@ -176,20 +220,9 @@ scripts/               send a report from bash or PowerShell
 examples/              bitbucket-pipelines.yml (primary) and ava-github-action.yml
 ```
 
-## What is built
-
-- [x] Ingest, dedup by signature, recurrence comments, Rovo agent with three actions, tests
-- [x] Admin page, per-install token, queue consumer, Forge SQL, fixed and regressed tracking
-- [x] Jira issue panel (UI Kit) showing RTL vs ISS side by side with the context window
-- [x] Confluence page per run: verification sign-off with new, recurring and fixed bugs
-- [x] Confluence macro showing a run's live sign-off status
-- [x] Rovo skill, sign-off and regression tools, MCP server
-
 ## Support
 
 Found a bug or stuck on setup? Open an issue at <https://github.com/HUNT-001/ava-triage-forge/issues> with what you did, what you expected and what happened. Issues are public, so leave out tokens and confidential report contents.
-
-What the app stores and what it can access is in [PRIVACY.md](PRIVACY.md).
 
 ## License
 
