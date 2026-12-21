@@ -182,7 +182,7 @@ With a space picked on the admin page, every run gets a page "AVA sign-off: <run
 5. Token scopes (repository access token, Repository settings > Security > Access tokens): **Repositories: Write** (`repository:write`) for the commit status, and **Pull requests: Write** (`pullrequest:write`) for the comment, which also covers reading comments to find the one to update. These names are from my reading of the Bitbucket API; if a call returns 403, check them against the current Bitbucket Cloud REST docs.
 6. The feedback runs in the same step, right after the post and before the AVA result is applied, so it also runs when the AVA verification failed. The run id is derived as `bb-<build number>`, the same value the 202 reply echoes; the script does not parse it from the reply. The comment needs the `pull-requests` pipeline in the example, because `BITBUCKET_PR_ID` only exists there.
 
-**What has been verified on a real pipeline.** A close variant of this step (same post and polling logic, adapted for a demo repository) ran on Bitbucket Pipelines: reports were posted with their `ci` object, the step waited for the run to be processed, and the app produced new, recurring, fixed and regressed results in Jira and Confluence. That run found two bugs in my first version, both fixed above: a script called without `bash` lost its execute bit, and the post step picked up `bug_report*.json` fixtures committed elsewhere in the repo instead of the run's own output. The **commit status** and **pull request comment** calls have not been verified on a real pipeline yet. Treat your first run as the test.
+**What has been verified on a real pipeline.** A close variant of this step (same post and polling logic, adapted for a demo repository) ran on Bitbucket Pipelines: reports were posted with their `ci` object, the step waited for the run to be processed, and the app produced new, recurring, fixed and regressed results in Jira and Confluence. That run found two bugs in my first version, both fixed above: a script called without `bash` lost its execute bit, and the post step picked up `bug_report*.json` fixtures committed elsewhere in the repo instead of the run's own output. The **commit status** and **pull request comment** calls were then checked on a real pull request pipeline: the "AVA triage" commit status carried the counts, and a single pull request comment ("AVA triage results", with the run, the commit and the Jira issue keys) appeared, posted with a repository access token.
 
 ### GitHub Actions (secondary)
 
@@ -243,7 +243,7 @@ The first five are read-only and each checks that the person asking can see the 
 - **Timing.** One run is processed within seconds. Several runs sent at once are processed in the background and can take a couple of minutes, and their sign-off pages may appear out of order.
 - **Release gate.** `jira:workflowValidator` is a Forge Preview module. The validators read all open or regressed bugs on the site (one AVA project per site) and fail open if the app cannot read its data.
 - **Rovo and MCP.** The agent needs Rovo on the site. `rovo:mcp` is a Forge Preview feature and an admin must enable the tools.
-- **Not verified yet on a real pipeline:** the Bitbucket commit status and pull request comment calls.
+- **Pull request comment on a re-run:** the update-in-place path (a second run edits the same comment) was not exercised on a real pipeline. The first-run comment and the commit status were.
 
 ## Tests
 

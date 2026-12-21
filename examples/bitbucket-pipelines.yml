@@ -20,7 +20,7 @@
 # The build image needs bash, curl (7.76 or newer) and jq; the script checks for them.
 # The step fails when a post fails. The ci object is built from the documented BITBUCKET_* variables;
 # a variable that is empty (for example BITBUCKET_PR_ID outside a pull request) is left out.
-# Nothing here has been run on a real pipeline yet. Check the first run before relying on it.
+# Checked on a real pull request pipeline: the "AVA triage" commit status and one pull request comment.
 image: atlassian/default-image:4
 
 definitions:

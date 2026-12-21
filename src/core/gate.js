@@ -11,7 +11,8 @@ export function gateVerdict(findings, mode = 'regressed') {
   const states = BLOCKING[mode] || BLOCKING.regressed;
   const blocking = (findings || []).filter((f) => states.includes(f.state));
   if (!blocking.length) return { result: true, blocking: [] };
-  const keys = blocking.map((f) => f.issueKey || 'an AVA bug');
+  const keys = blocking.map((f) => f.issueKey || 'an AVA bug')
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const shown = keys.slice(0, SHOWN).join(', ');
   const more = keys.length > SHOWN ? ` and ${keys.length - SHOWN} more` : '';
   const what = mode === 'signoff' ? 'still open or regressed' : 'regressed (fixed, then back)';

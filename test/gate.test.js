@@ -55,3 +55,9 @@ test('impactOf counts mismatches and distinct bugs from the real fixtures', () =
   assert.equal(impactOf([]).issues, 0);
   assert.equal(impactOf(['not json']).skipped, 1);
 });
+
+test('the keys are listed in numeric order', () => {
+  const v = gateVerdict([{ issueKey: 'AVA-10', state: 'regressed' }, { issueKey: 'AVA-8', state: 'regressed' }, { issueKey: 'AVA-9', state: 'regressed' }]);
+  assert.deepEqual(v.blocking, ['AVA-8', 'AVA-9', 'AVA-10']);
+  assert.match(v.errorMessage, /AVA-8, AVA-9, AVA-10\./);
+});
