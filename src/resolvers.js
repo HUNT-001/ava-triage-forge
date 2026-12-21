@@ -103,6 +103,11 @@ resolver.define('saveSpace', async ({ payload }) => {
   return { ok: true, config };
 });
 
+resolver.define('saveAutoClose', async ({ payload }) => {
+  await requireAdmin();
+  return { ok: true, config: await saveConfig({ autoClose: payload?.on === true }) };
+});
+
 resolver.define('rotateToken', async () => {
   await requireAdmin();
   return rotateToken();

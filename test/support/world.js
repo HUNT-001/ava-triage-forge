@@ -129,6 +129,7 @@ export function makeWorld({ config = { projectKey: 'AVA', issueTypeName: 'Bug', 
     setAvaProperty: async (key, finding, ci) => { w.issues.get(key).property = avaProperty(finding, ci); },
     addComment: async (key, body) => { w.issues.get(key).comments.push(body); },
     reopen: async (key) => { w.issues.get(key).status = 'reopened'; },
+    resolve: async (key) => { fault('resolve'); w.issues.get(key).status = 'done'; return 'Done'; },
   };
 
   const deps = {

@@ -427,3 +427,24 @@ test('the demo story: four tests found, fixed, then regressed', async () => {
   assert.equal(w.issues.size, 4, 'one issue per bug the whole way through');
   assert.equal(cleanReport(samples[0]).passed, true);
 });
+
+// ---- closing fixed bugs ------------------------------------------------------
+test('a fix closes the issue only when the admin turned it on', async () => {
+  for (const autoClose of [false, true]) {
+    const w = world({ config: { projectKey: 'AVA', issueTypeName: 'Bug', autoClose } });
+    await w.post(fixture('reg'), 'r1'); await w.drain();
+    await w.post(fixture('reg_pass'), 'r2'); await w.drain();
+    const [key] = w.issues.keys();
+    assert.equal(w.findings.get(SIG).state, 'fixed');
+    assert.equal(w.issues.get(key).status, autoClose ? 'done' : 'open');
+  }
+});
+
+test('a Jira refusal to close never fails the run, and the bug is still fixed', async () => {
+  const w = world({ config: { projectKey: 'AVA', issueTypeName: 'Bug', autoClose: true } });
+  await w.post(fixture('reg'), 'r1'); await w.drain();
+  w.faults.resolve = 1;
+  await w.post(fixture('reg_pass'), 'r2'); await w.drain();
+  assert.equal(w.findings.get(SIG).state, 'fixed');
+  assert.equal(w.issues.get([...w.issues.keys()][0]).status, 'open');
+});

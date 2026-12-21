@@ -320,6 +320,7 @@ const CSR = /^(csr[a-z]+|ecall|ebreak|mret|sret|wfi)$/;
 export function unitOf({ mnemonic = '', type = '' } = {}) {
   const m = String(mnemonic).toLowerCase();
   const t = String(type).toUpperCase();
+  if (/^TEST(FAIL|ERROR)$/.test(t)) return 'other';
   if (t.includes('TRAP') || CSR.test(m)) return 'csr';
   if (t.includes('MEM') || LSU.test(m)) return 'lsu';
   if (MULDIV.test(m)) return 'muldiv';

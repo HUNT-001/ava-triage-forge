@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="regression">
+  <testsuite name="alu_tests" tests="4" failures="1" errors="1" skipped="1">
+    <testcase classname="alu.add" name="test_add_overflow" time="0.02"/>
+    <testcase classname="alu.add" name="test_add_carry" time="0.01">
+      <failure message="expected 0x1 &lt;got&gt; 0x0" type="AssertionError"><![CDATA[assert a + b == 1
+E   assert 0 == 1]]></failure>
+    </testcase>
+    <testcase classname="alu.shift" name="test_sra_neg"><error message="timeout after 30s" type="TimeoutError"/></testcase>
+    <testcase classname="alu.shift" name="test_sll"><skipped message="not ready"/></testcase>
+  </testsuite>
+</testsuites>

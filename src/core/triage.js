@@ -1,8 +1,14 @@
 // Pure triage logic: turn one AVA bug_report.json into a plan of Jira
 // changes. No Forge or Jira calls here, so all of it runs under `node --test`.
 import { createHash } from 'node:crypto';
+import { foreignReport } from './adapters.js';
 import { ciRows, parseCi } from './ci.js';
 import { mnemonic } from './isa.js';
+import { isGenericType } from './kinds.js';
+import { TriageError } from './triage-error.js';
+
+export { TriageError };
+export { isGenericType };
 
 export const MAX_REPORT_BYTES = 2_000_000;
 
@@ -10,17 +16,16 @@ export function signature(type, field, mnem) {
   return createHash('sha256').update(`${type}|${field}|${mnem}`).digest('hex').slice(0, 12);
 }
 
-// Throws a TriageError with an HTTP-ish status for anything that is not a
-// usable AVA report, so the web trigger can answer 400 instead of 500.
-export class TriageError extends Error {
-  constructor(message, status = 400) { super(message); this.status = status; }
-}
+// parseReport throws a TriageError with an HTTP-ish status for anything that
+// is not a usable report, so the web trigger can answer 400 instead of 500.
 
 export function parseReport(body) {
   if (typeof body !== 'string' || body.length === 0) throw new TriageError('empty body');
   if (Buffer.byteLength(body) > MAX_REPORT_BYTES) throw new TriageError('report too large', 413);
-  let d;
-  try { d = JSON.parse(body); } catch { throw new TriageError('body is not JSON'); }
+  let d = foreignReport(body);
+  if (!d) {
+    try { d = JSON.parse(body); } catch { throw new TriageError('body is not JSON, JUnit XML or a test report'); }
+  }
   if (!d || typeof d !== 'object' || Array.isArray(d)) throw new TriageError('not an AVA bug_report.json');
   // A passing comparison may omit mismatches; a failing one must list them.
   if (d.mismatches === undefined && d.passed === true) d.mismatches = [];
@@ -77,11 +82,11 @@ export function findings(report, runId) {
     const entry = m.rtl_entry || m.iss_entry || {};
     const type = m.mismatch_type || m.type || 'UNKNOWN';
     const field = m.differing_field || m.field || '-';
-    const mnem = mnemonic(entry);
+    const mnem = m.subject || mnemonic(entry);
     const sig = signature(type, field, mnem);
     const ev = {
       runId, step: m.step ?? null, pc: entry.pc ?? null, instr: entry.instr ?? null,
-      disasm: entry.disasm ?? null, rtl: m.rtl_value ?? null, iss: m.iss_value ?? null,
+      disasm: entry.disasm ?? m.subject ?? null, rtl: m.rtl_value ?? null, iss: m.iss_value ?? null,
       description: m.description || '', repro: m.repro_cmd || report.comparator_repro_cmd || null,
       severity: m.severity || '',
       rtlEntry: compactEntry(m.rtl_entry), issEntry: compactEntry(m.iss_entry),
@@ -101,11 +106,15 @@ export const avaProperty = (f, ci = null) => ({
 
 export function summaryLine(f) {
   const ev = f.evidence[0];
+  if (isGenericType(f.type)) return `[AVA] ${f.type === 'TESTERROR' ? 'Error' : 'Failure'} in test ${f.mnemonic} (${f.field})`.slice(0, 250);
   const where = ev.pc ? ` at ${ev.pc}` : '';
   return `[AVA] ${f.type} on ${f.mnemonic} (${f.field})${where}`.slice(0, 250);
 }
 
 export function labels(f) {
+  if (isGenericType(f.type)) {
+    return ['ava', 'ava-test', `ava-${f.type.toLowerCase()}`, `ava-sig-${f.sig}`].map((l) => l.replace(/[^a-zA-Z0-9_.-]/g, '-'));
+  }
   return ['ava', `ava-${f.type.toLowerCase()}`, `ava-instr-${f.mnemonic}`, `ava-sig-${f.sig}`]
     .map((l) => l.replace(/[^a-zA-Z0-9_.-]/g, '-'));
 }
@@ -117,19 +126,19 @@ const code = (t) => ({ type: 'codeBlock', attrs: { language: 'bash' }, content: 
 const link = (t, href) => text(t, [{ type: 'link', attrs: { href } }]);
 const heading = (t, level = 3) => ({ type: 'heading', attrs: { level }, content: [text(t)] });
 
-function evidenceTable(evs) {
+function evidenceTable(evs, generic = false) {
   const cell = (t, header = false) => ({
     type: header ? 'tableHeader' : 'tableCell',
     content: [para(text(t ?? '-'))],
   });
-  const head = ['Run', 'Step', 'PC', 'Instruction', 'RTL', 'ISS'];
+  const head = generic ? ['Run', 'Test', 'Result', 'Message'] : ['Run', 'Step', 'PC', 'Instruction', 'RTL', 'ISS'];
   return {
     type: 'table',
     content: [
       { type: 'tableRow', content: head.map((h) => cell(h, true)) },
-      ...evs.map((e) => ({ type: 'tableRow', content: [
-        cell(e.runId), cell(e.step), cell(e.pc), cell(e.disasm || e.instr), cell(e.rtl), cell(e.iss),
-      ] })),
+      ...evs.map((e) => ({ type: 'tableRow', content: generic
+        ? [cell(e.runId), cell(e.disasm), cell(e.rtl), cell(String(e.description || '').slice(0, 300))]
+        : [cell(e.runId), cell(e.step), cell(e.pc), cell(e.disasm || e.instr), cell(e.rtl), cell(e.iss)] })),
     ],
   };
 }
@@ -162,10 +171,10 @@ const compact = (nodes) => nodes.filter(Boolean);
 export function issueDescription(f, ci = null) {
   const ev = f.evidence[0];
   const content = [
-    para(text('Found by AVA comparing RTL against the Spike ISS.', [{ type: 'em' }])),
+    para(text(isGenericType(f.type) ? 'Found by AVA Triage in a test report (JUnit XML or JSON).' : 'Found by AVA comparing RTL against the Spike ISS.', [{ type: 'em' }])),
     para(text(ev.description || `${f.type} on ${f.mnemonic}`)),
     heading('Evidence'),
-    evidenceTable(f.evidence),
+    evidenceTable(f.evidence, isGenericType(f.type)),
     ciParagraph(ci),
     para(text('Signature: '), text(f.sig, [{ type: 'code' }]),
       text(` — ${f.type} / ${f.field} / ${f.mnemonic}. Every later run that hits the same signature is added to this issue instead of opening a new one.`)),
@@ -181,7 +190,7 @@ export function recurrenceComment(f, ci = null, history = null) {
       para(text(`Seen again in run ${f.evidence[0].runId} (${f.evidence.length} occurrence${f.evidence.length > 1 ? 's' : ''}).`, [{ type: 'strong' }])),
       history,
       ciParagraph(ci),
-      evidenceTable(f.evidence),
+      evidenceTable(f.evidence, isGenericType(f.type)),
     ]),
   };
 }
@@ -193,7 +202,7 @@ export function regressionComment(f, ci = null, history = null) {
       para(text(`Regressed in run ${f.evidence[0].runId}: this bug was fixed and is back.`, [{ type: 'strong' }])),
       history,
       ciParagraph(ci),
-      evidenceTable(f.evidence),
+      evidenceTable(f.evidence, isGenericType(f.type)),
     ]),
   };
 }
@@ -205,7 +214,7 @@ export function unfixComment(f, ci = null, history = null) {
       para(text(`Still present in run ${f.evidence[0].runId} on another test, so it is not fixed after all.`, [{ type: 'strong' }])),
       history,
       ciParagraph(ci),
-      evidenceTable(f.evidence),
+      evidenceTable(f.evidence, isGenericType(f.type)),
     ]),
   };
 }

@@ -105,6 +105,7 @@ function hintsFor({ type, mnemonic, dec, diff }) {
 export function diagnose(finding, occ) {
   if (!finding || !occ) return null;
   const type = finding.type || '';
+  if (/^TEST(FAIL|ERROR)$/.test(type)) return null; // not a hardware mismatch: no unit, no bits
   const mnemonic = finding.mnemonic || '';
   const dec = decodeInstr(occ.instr);
   const diff = bitDiff(occ.rtl_value, occ.iss_value);

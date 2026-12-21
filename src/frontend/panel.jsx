@@ -2,6 +2,7 @@ import React from 'react';
 import ForgeReconciler, { Code, CodeBlock, DynamicTable, Heading, Inline, Lozenge, Stack, Text, useProductContext } from '@forge/react';
 import { formatTime } from '../core/admin.js';
 import { bitStrip } from '../core/diagnose.js';
+import { isGenericType } from '../core/kinds.js';
 import { Bold, CiRows, Evidence, StateLozenge } from './shared.jsx';
 
 const table = (columns, rows) => ({
@@ -58,7 +59,7 @@ function WhereToLook({ d }) {
       <Text><Bold>{d.summary}</Bold></Text>
       {d.diff && (
         <Stack space="space.050">
-          <Inline space="space.200"><Text>Expected <Code>{d.diff.iss}</Code></Text><Text>RTL <Code>{d.diff.rtl}</Code></Text></Inline>
+          <Text>Expected <Code>{d.diff.iss}</Code> · RTL <Code>{d.diff.rtl}</Code></Text>
           <Code>{bitStrip(d.diff)}</Code>
           <Text>{d.pattern} {d.diff.count ? `Bit${d.diff.count > 1 ? 's' : ''} ${d.diff.bits.slice().reverse().join(', ')}.` : ''}</Text>
         </Stack>
@@ -102,7 +103,7 @@ function Panel({ data }) {
             <Text>PC {latest.pc || '-'} · word {latest.instr || '-'} · step {latest.step ?? '-'} · run {latest.runId}</Text>
             {latest.description ? <Text>{latest.description}</Text> : null}
           </Stack>
-          <Heading as="h4">RTL vs ISS</Heading>
+          <Heading as="h4">{isGenericType(data.type) ? 'Result' : 'RTL vs ISS'}</Heading>
           <Diff rows={latest.diff} />
           {data.diagnosis && <WhereToLook d={data.diagnosis} />}
           {latest.context.length > 0 && (

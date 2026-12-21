@@ -95,6 +95,18 @@ export async function reopen(issueKey) {
   return t.to.name;
 }
 
+// Move an issue to a done status, if the workflow allows it. Returns the status
+// name it moved to, or null (already done, or no way to a done status from here).
+export async function resolve(issueKey) {
+  const issue = await call(route`/rest/api/3/issue/${issueKey}?fields=status`);
+  if (issue?.fields?.status?.statusCategory?.key === 'done') return null;
+  const { transitions = [] } = await call(route`/rest/api/3/issue/${issueKey}/transitions`);
+  const t = transitions.find((x) => x.to?.statusCategory?.key === 'done');
+  if (!t) return null;
+  await call(route`/rest/api/3/issue/${issueKey}/transitions`, { method: 'POST', body: JSON.stringify({ transition: { id: t.id } }) });
+  return t.to.name;
+}
+
 export async function siteUrl() {
   return (await call(route`/rest/api/3/serverInfo`)).baseUrl;
 }

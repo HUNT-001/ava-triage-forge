@@ -65,7 +65,7 @@ export async function handleFinding({ runId, testKey, finding: f, ci = null }, c
   return action;
 }
 
-export async function handleTest(test, { db, jira } = realDeps) {
+export async function handleTest(test, { db, jira } = realDeps, config = {}) {
   const { runId, testKey, ci = null } = test;
   await db.recordTest(testKey, runId, test.passed, test);
   const prior = await db.openFindingsForTest(testKey);
@@ -79,6 +79,11 @@ export async function handleTest(test, { db, jira } = realDeps) {
     await db.markFixed(fx.sig, runId);
     await db.addEvent(fx.sig, runId, 'fixed');
     await db.bumpRun(runId, 'fixed');
+    // Off unless an admin turned it on. The state is saved first, so a gate on
+    // the Done transition sees the bug as fixed. A refusal never fails the run.
+    if (config.autoClose) {
+      await jira.resolve(fx.issueKey).catch((e) => console.warn(`could not close ${fx.issueKey}`, e.message));
+    }
     console.log(`run ${runId} test ${testKey} sig ${fx.sig}: fixed ${fx.issueKey}`);
   }
   return fixes.map((fx) => fx.issueKey);
@@ -111,7 +116,7 @@ export async function processEvent(body, deps = realDeps) {
   if (!config.projectKey) throw new Error('not configured');
   await deps.db.ensureSchema();
   if (body.kind === 'finding') await handleFinding(body, config, deps);
-  else if (body.kind === 'test') await handleTest(body, deps);
+  else if (body.kind === 'test') await handleTest(body, deps, config);
   else return console.warn('unknown event kind', body.kind);
   await finishEvent(body, config, deps);
 }

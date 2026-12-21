@@ -44,7 +44,24 @@ As a Jira admin open **Jira settings → Apps → AVA Dashboard** (a Forge Custo
 
 If your browser has no WebGL the 3D view is replaced by a note and the rest of the page works.
 
-### The release gate
+### Any CI, not only AVA
+
+The web trigger also accepts a JUnit XML file (pytest `--junitxml`, Maven, Gradle, Jest, Go and cocotb can all write one) or a small JSON report. A failing test becomes one Jira bug, with the same dedup, regressed and fixed lifecycle, the same sign-off page and the same release gate as an AVA mismatch.
+
+```
+curl -X POST "$AVA_URL?run=build-123" -H "x-ava-token: $AVA_TOKEN" --data-binary @report.xml
+```
+
+JSON form: `{ "suite": "smoke", "tests": [ { "name": "uart_echo", "status": "failed", "message": "no echo", "repro": "make uart" } ] }`. Status is `passed`, `failed`, `error` or `skipped`.
+
+- One file is one suite. A later clean run of the same suite marks its bugs fixed; if a failure returns, the bug is regressed.
+- The signature is the same SHA-256 formula as for AVA, over `TESTFAIL` or `TESTERROR`, the class or suite, and the test name. A test that is renamed is a new bug.
+- A file where every test was skipped proves nothing, so it never marks a bug fixed.
+- These bugs are not hardware mismatches, so they do not appear on the 3D twin and have no "Where to look" hints. They do appear in the bug list, the issue panel, the gate and the Rovo agent.
+
+- **Close fixed bugs (optional).** On the admin page, under the project, a switch moves a bug to Done when a clean run fixes it. It is off by default. If the workflow has no way to a Done status, or Jira refuses, the bug is still recorded as fixed and the run goes on. A regression reopens it as before.
+
+## The release gate
 
 Two workflow validators stop a Jira transition (for example Release or Done) while AVA bugs are still broken. They are `jira:workflowValidator` modules, a Forge Preview feature.
 

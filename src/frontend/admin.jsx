@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
   BarChart, Box, Button, CodeBlock, DonutChart, DynamicTable, EmptyState, Heading, Inline, Label, Link, Lozenge, ProgressTracker, SectionMessage, Select, Spinner, Stack,
-  StackBarChart, Tab, TabList, TabPanel, Tabs, Text, useProductContext,
+  StackBarChart, Tab, TabList, TabPanel, Tabs, Text, Toggle, useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { STORY_STEPS, nextStep } from '../core/story.js';
@@ -454,6 +454,11 @@ function App() {
     await load();
   });
 
+  const saveAutoClose = (on) => run('autoclose', async () => {
+    await invoke('saveAutoClose', { on });
+    await load();
+  });
+
   const sample = () => run('sample', async () => {
     const out = await invoke('loadSample');
     if (!out.ok) return setError(out.error);
@@ -519,6 +524,10 @@ function App() {
           {configured && <Text>Issue type: <Lozenge appearance="success">{config.issueTypeName}</Lozenge></Text>}
         </Inline>
         <Text>The app uses the Bug issue type, or Task when the project has no Bug type.</Text>
+        <Inline space="space.100" alignBlock="center">
+          <Toggle id="autoclose" isChecked={config.autoClose === true} isDisabled={!configured || busy === 'autoclose'} onChange={() => saveAutoClose(config.autoClose !== true)} />
+          <Label labelFor="autoclose">Move a bug to Done when a clean run fixes it (off by default)</Label>
+        </Inline>
       </Section>
 
       <Section title="2. Confluence space for sign-off pages (optional)">
