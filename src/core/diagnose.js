@@ -122,3 +122,17 @@ export function diagnose(finding, occ) {
     hints: hintsFor({ type, mnemonic, dec, diff }),
   };
 }
+
+// Text strip of the differing bits, most significant first, grouped by byte.
+// A filled square is a differing bit, an empty one is equal.
+export function bitStrip(diff) {
+  if (!diff) return '';
+  const set = new Set(diff.bits);
+  const groups = [];
+  for (let hi = diff.width - 1; hi >= 0; hi -= 8) {
+    let g = '';
+    for (let i = hi; i > hi - 8; i -= 1) g += set.has(i) ? '\u25A0' : '\u25A1';
+    groups.push(g);
+  }
+  return groups.join(' ');
+}

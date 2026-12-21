@@ -237,3 +237,21 @@ test('diagnose gives the expected value, the target register and hints', () => {
   assert.ok(r.hints.some((h) => /signedness/.test(h)));
   assert.equal(diagnose(null, null), null);
 });
+
+import { bitStrip } from '../src/core/diagnose.js';
+import { evidenceView } from '../src/core/panel.js';
+
+test('bitStrip marks only the differing bits, grouped by byte', () => {
+  const strip = bitStrip(bitDiff('0x00000002', '0x00000000'));
+  assert.equal(strip, '\u25A1\u25A1\u25A1\u25A1\u25A1\u25A1\u25A1\u25A1 \u25A1\u25A1\u25A1\u25A1\u25A1\u25A1\u25A1\u25A1 \u25A1\u25A1\u25A1\u25A1\u25A1\u25A1\u25A1\u25A1 \u25A1\u25A1\u25A1\u25A1\u25A1\u25A1\u25A0\u25A1');
+  assert.equal(bitStrip(null), '');
+});
+
+test('evidenceView carries the diagnosis for the issue panel', () => {
+  const finding = { sig: 'abcdef012345', type: 'REGMISMATCH', field: 'rd_val', mnemonic: 'mulh', state: 'regressed', hits: 2, firstRunId: 'a', lastRunId: 'b' };
+  const latest = { run_id: 'b', step: 4, pc: '0x0000100c', instr: '0x022095b3', disasm: 'mulh x11,x1,x2', rtl_value: '0x00000002', iss_value: '0x00000000', description: '', repro: 'make sim' };
+  const v = evidenceView({ finding, latest, seen: [], events: [] });
+  assert.equal(v.diagnosis.unit, 'muldiv');
+  assert.equal(v.diagnosis.target, 'x11');
+  assert.equal(evidenceView({ finding, latest: null, seen: [], events: [] }).diagnosis, null);
+});

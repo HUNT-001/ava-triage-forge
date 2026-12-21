@@ -14,6 +14,8 @@ export { consume } from './consumer.js';
 export { handler as adminResolver } from './resolvers.js';
 export { handler as macroResolver } from './macro.js';
 export { handler as issueResolver, contextStatus } from './issue.js';
+export { handler as projectResolver } from './project-resolvers.js';
+export { noRegressions, signedOff } from './gate.js';
 
 // POST <webtrigger-url>?run=<runId>   header x-ava-token, body = bug_report.json
 // GET  <webtrigger-url>?run=<runId>   header x-ava-token: that run's status

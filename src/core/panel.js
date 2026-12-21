@@ -1,3 +1,4 @@
+import { diagnose } from './diagnose.js';
 import { ciRows, parseStoredCi } from './ci.js';
 
 // Pure view models for the issue panel and the issue context: turn stored rows
@@ -118,6 +119,7 @@ export function evidenceView({ finding, latest, seen, events, span = null }) {
       context: contextRows(parse(latest.context_json, []), latest.step),
     },
     repro: latest?.repro || finding.repro || null,
+    diagnosis: latest ? diagnose(finding, latest) : null,
     history,
   };
 }

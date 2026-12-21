@@ -255,6 +255,12 @@ export async function findingForIssue(issueKey) {
 export const allFindings = async (limit = 200) =>
   (await q(`SELECT * FROM findings ORDER BY last_run_id DESC LIMIT ${Number(limit) | 0}`)).map(findingRow);
 
+// Findings that can block a release gate (open or regressed), all of them, not a page.
+export const blockingFindings = async () =>
+  (await q("SELECT sig, issue_key, state FROM findings WHERE state IN ('open', 'regressed') ORDER BY issue_key")).map((r) => ({
+    sig: r.sig, issueKey: r.issue_key, state: r.state,
+  }));
+
 // Write the finding after a create/recur/regress/unfix/occurrence.
 export async function saveFinding(f, { issueKey, runId, state, hits, regressed }) {
   const repro = f.evidence.find((e) => e.repro)?.repro ?? null;

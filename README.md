@@ -33,6 +33,44 @@ You need an Atlassian site where you are a Jira admin, with **Jira** on it (Conf
 - **A Confluence page** "AVA sign-off: <run id>" with the verdict (NOT SIGNED OFF while bugs are open), the build and the bugs grouped as new, recurring, regressed and fixed.
 - To start over, press **Reset demo data** at the bottom of the page. It keeps your settings and token.
 
+### The dashboard
+
+As a Jira admin open **Jira settings → Apps → AVA Dashboard** (a Forge Custom UI page; it needs the demo data from the steps above, and the demo story's steps 1 to 3 show every state).
+
+- **Sign-off gate and release pipeline.** The share of known bugs fixed, why the gate is blocked, and the four stages from runs ingested to sign-off.
+- **Digital twin.** A rotatable 3D floorplan of the core. Each bug is a cube on the unit that runs its instruction (fetch, decode, ALU, multiply and divide, branch, load and store, CSR and trap, register file), coloured by state; units with a regressed bug pulse. Click a unit to filter the bug list.
+- **Bug inspector.** Click a cube: expected versus actual value, a bit strip with the differing bits marked, the instruction split into its fields, and where to start looking. The starting points are rules on the instruction and the bit pattern, not a root-cause analysis, and the page says so. The unit is inferred from the instruction and mismatch type; a unit with no cube is not proof it was covered.
+- **Impact strip.** Mismatch occurrences stored, Jira issues created and duplicates avoided, counted from stored data (the demo data included, so it is not a field result).
+
+If your browser has no WebGL the 3D view is replaced by a note and the rest of the page works.
+
+### The release gate
+
+Two workflow validators stop a Jira transition (for example Release or Done) while AVA bugs are still broken. They are `jira:workflowValidator` modules, a Forge Preview feature.
+
+| Validator | Blocks while |
+|---|---|
+| **AVA - no regressed bugs** | any AVA bug has regressed (fixed, then came back) |
+| **AVA - sign-off clear** | any AVA bug is open or regressed |
+
+To try it, edit a workflow in a company-managed or team-managed project, select a transition, open **Validators**, add one of the two and publish. Move an issue through that transition while the demo story is at step 3 (all four bugs regressed): Jira refuses with a message naming the bugs, for example "Blocked by AVA Triage: 4 bugs are regressed (AVA-8, AVA-9, AVA-10, AVA-11)". After step 2 (all fixed) the same transition goes through. If the app cannot read its data, the validators let the transition through and log the problem, so a fault in the app never locks a team out of its workflow.
+
+### For engineers who are not admins
+
+The dashboard is also a tab in the project where AVA files its bugs (the **AVA** tab on the project's page). It checks that the user can see that project, not that they administer Jira, and it shows nothing in other projects. The Jira settings page stays admin-only.
+
+### The inspector on each issue
+
+The **AVA evidence** panel on an issue now includes **Where to look**: expected against actual value, the differing bits, the instruction split into its fields and starting points for the unit involved. It is the same code as the dashboard inspector, and the same caveat applies: hints from rules, not a root cause.
+
+### Measure the impact on your own reports
+
+```bash
+node scripts/impact-report.mjs <folder with bug_report*.json>
+```
+
+It reads the reports with the app's own parsing and signature code and prints the mismatches found, the Jira issues the app would open and the duplicates avoided. Every number is a count of your input. The five sample reports in `fixtures/` hold one bug each, so they show no saving; a real run with repeated failures does.
+
 ### Best Rovo Agent
 
 The agent is the `rovo:agent` module `ava-triage-agent` in `manifest.yml`, with the `rovo:skill` `ava-triage-skill` ([`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md)) and six `action` modules.
@@ -186,6 +224,7 @@ The first five are read-only and each checks that the person asking can see the 
 - **Fixed does not close.** A fixed bug gets a comment; its Jira status is left to your team. A regression reopens the issue only if it is in a Done status and the workflow has a transition back to To Do or In Progress.
 - **One live verdict.** Each test remembers only the last run it was in, so only the latest run has a live sign-off verdict; older runs keep their written page.
 - **Timing.** One run is processed within seconds. Several runs sent at once are processed in the background and can take a couple of minutes, and their sign-off pages may appear out of order.
+- **Release gate.** `jira:workflowValidator` is a Forge Preview module. The validators read all open or regressed bugs on the site (one AVA project per site) and fail open if the app cannot read its data.
 - **Rovo and MCP.** The agent needs Rovo on the site. `rovo:mcp` is a Forge Preview feature and an admin must enable the tools.
 - **Not verified yet on a real pipeline:** the Bitbucket commit status and pull request comment calls.
 
@@ -195,7 +234,7 @@ The first five are read-only and each checks that the person asking can see the 
 npm test
 ```
 
-They cover the decoder, signature parity with the Python graph, input rejection, queue event building within the async event size limits, finding planning, fix planning, the 429 backoff, the ADF bodies and the agent's evidence text. They also run the real ingest path and queue consumer against an in-memory Jira, database and Confluence: unauthorized, bad schema, oversize, partial and failed runs, duplicate and concurrent posts (no duplicate issues or occurrences), a crash between creating an issue and saving it, one page write per run, and the full lifecycle new → recurring → fixed → regressed with its provenance. The SQL itself and the Confluence and Jira calls are only exercised on a deployed site.
+They cover the dashboard numbers, the instruction decoder and bit diff, the decoder, signature parity with the Python graph, input rejection, queue event building within the async event size limits, finding planning, fix planning, the 429 backoff, the ADF bodies and the agent's evidence text. They also run the real ingest path and queue consumer against an in-memory Jira, database and Confluence: unauthorized, bad schema, oversize, partial and failed runs, duplicate and concurrent posts (no duplicate issues or occurrences), a crash between creating an issue and saving it, one page write per run, and the full lifecycle new → recurring → fixed → regressed with its provenance. The SQL itself and the Confluence and Jira calls are only exercised on a deployed site.
 
 ## Layout
 
@@ -214,7 +253,11 @@ src/confluence.js      writes the sign-off page for each run
 src/signoff-data.js    what the page, the macro and the agent read for a run
 src/macro.js           "AVA sign-off" macro backend
 src/frontend/          admin page, issue panel and issue context (UI Kit)
-src/core/              pure logic: parsing, ci validation and links, signatures, planning, ADF, backoff (no Forge imports)
+src/gate.js            workflow validators: block a transition while AVA bugs are regressed or open
+src/project-resolvers.js  dashboard resolvers for the project page (project access, not admin)
+scripts/impact-report.mjs  counts issues and duplicates avoided for a folder of reports
+static/dashboard/      AVA Dashboard (Custom UI): src/ is the source, build/ is the committed bundle (npm run build)
+src/core/              pure logic: parsing, ci validation and links, signatures, planning, ADF, backoff, dashboard numbers, instruction decoding and bit diff (no Forge imports)
 fixtures/              real AGENT_D bug reports
 scripts/               send a report from bash or PowerShell
 examples/              bitbucket-pipelines.yml (primary) and ava-github-action.yml

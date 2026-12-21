@@ -21,7 +21,7 @@ async function requireAdmin() {
 }
 
 // Runs, bug counts and the bug list, for the admin page and the dashboard.
-async function loadOverview(config) {
+export async function loadOverview(config) {
   let runs = [];
   let states = countStates();
   let bugs = [];
@@ -62,14 +62,18 @@ resolver.define('getOverview', async () => {
 });
 
 // Everything stored about one bug, for the dashboard's detail panel.
-resolver.define('getBugDetail', async ({ payload }) => {
-  await requireAdmin();
-  const sig = String(payload?.sig ?? '');
+export async function bugDetail(sigIn) {
+  const sig = String(sigIn ?? '');
   if (!/^[0-9a-f]{12}$/.test(sig)) throw new Error('Unknown bug.');
   const finding = await db.getFinding(sig);
   if (!finding) throw new Error('Unknown bug.');
   const [events, occurrences, span] = await Promise.all([db.eventsForSig(sig), db.recentOccurrences(sig, 3), db.occurrenceSpan(sig)]);
   return { finding, events, occurrences, span };
+}
+
+resolver.define('getBugDetail', async ({ payload }) => {
+  await requireAdmin();
+  return bugDetail(payload?.sig);
 });
 
 resolver.define('searchProjects', async ({ payload }) => {

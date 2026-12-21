@@ -25,6 +25,30 @@ modules:
       resolver:
         function: admin-resolver-fn
 
+  # The same dashboard for engineers, on the project page of the project where AVA files
+  # its bugs. The resolver checks project access, not administrator rights.
+  jira:projectPage:
+    - key: ava-project-page
+      title: AVA
+      resource: dashboard-ui
+      layout: blank
+      resolver:
+        function: project-resolver-fn
+
+  # Release gates. Attach one to a transition in a company-managed workflow
+  # (Workflow editor, transition, Validators).
+  jira:workflowValidator:
+    - key: ava-no-regressions
+      name: AVA - no regressed bugs
+      description: Blocks the transition while any AVA bug has regressed (fixed, then came back).
+      function: gate-regressed-fn
+      projectTypes: ['company-managed', 'team-managed']
+    - key: ava-signed-off
+      name: AVA - sign-off clear
+      description: Blocks the transition while any AVA bug is open or regressed.
+      function: gate-signoff-fn
+      projectTypes: ['company-managed', 'team-managed']
+
   # The same setup UI, reachable from Apps in Jira's navigation. The display
   # condition only hides it; the resolver checks admin rights itself.
   jira:globalPage:
@@ -277,6 +301,12 @@ modules:
       handler: index.migrate
     - key: admin-resolver-fn
       handler: index.adminResolver
+    - key: project-resolver-fn
+      handler: index.projectResolver
+    - key: gate-regressed-fn
+      handler: index.noRegressions
+    - key: gate-signoff-fn
+      handler: index.signedOff
     - key: macro-resolver-fn
       handler: index.macroResolver
     - key: issue-resolver-fn

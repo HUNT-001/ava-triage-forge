@@ -1,6 +1,7 @@
 import React from 'react';
-import ForgeReconciler, { CodeBlock, DynamicTable, Heading, Inline, Lozenge, Stack, Text, useProductContext } from '@forge/react';
+import ForgeReconciler, { Code, CodeBlock, DynamicTable, Heading, Inline, Lozenge, Stack, Text, useProductContext } from '@forge/react';
 import { formatTime } from '../core/admin.js';
+import { bitStrip } from '../core/diagnose.js';
 import { Bold, CiRows, Evidence, StateLozenge } from './shared.jsx';
 
 const table = (columns, rows) => ({
@@ -47,6 +48,34 @@ function Context({ rows }) {
   );
 }
 
+
+// What the reference expected, which bits differ, how the instruction is encoded and where to
+// start looking. The hints are rules on the instruction and the bits, not a root cause.
+function WhereToLook({ d }) {
+  return (
+    <Stack space="space.100">
+      <Heading as="h4">Where to look: {d.unitLabel}</Heading>
+      <Text><Bold>{d.summary}</Bold></Text>
+      {d.diff && (
+        <Stack space="space.050">
+          <Inline space="space.200"><Text>Expected <Code>{d.diff.iss}</Code></Text><Text>RTL <Code>{d.diff.rtl}</Code></Text></Inline>
+          <Code>{bitStrip(d.diff)}</Code>
+          <Text>{d.pattern} {d.diff.count ? `Bit${d.diff.count > 1 ? 's' : ''} ${d.diff.bits.slice().reverse().join(', ')}.` : ''}</Text>
+        </Stack>
+      )}
+      {d.dec && (
+        <Inline space="space.100" shouldWrap>
+          {d.dec.fields.map((f) => (
+            <Lozenge key={f.name} appearance="default">{`${f.name} ${f.name === 'rd' ? `x${d.dec.rd}` : f.name === 'rs1' ? `x${d.dec.rs1}` : f.name === 'rs2' ? `x${d.dec.rs2}` : f.bin}`}</Lozenge>
+          ))}
+        </Inline>
+      )}
+      {d.hints.map((h) => <Text key={h}>{`\u2022 ${h}`}</Text>)}
+      <Text>Starting points from rules on the instruction and the differing bits. They are hints, not a root-cause analysis.</Text>
+    </Stack>
+  );
+}
+
 function Panel({ data }) {
   const { latest } = data;
   const context = useProductContext();
@@ -75,6 +104,7 @@ function Panel({ data }) {
           </Stack>
           <Heading as="h4">RTL vs ISS</Heading>
           <Diff rows={latest.diff} />
+          {data.diagnosis && <WhereToLook d={data.diagnosis} />}
           {latest.context.length > 0 && (
             <Stack space="space.100">
               <Heading as="h4">Steps around the divergence</Heading>
