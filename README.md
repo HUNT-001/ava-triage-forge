@@ -10,8 +10,8 @@
 
 | | |
 |---|---|
-| **Install** | `<install link>` |
-| **Demo video** | `<YouTube link>` |
+| **Install** | [Install AVA Triage for Jira](https://developer.atlassian.com/console/install/e523e228-b4b1-47e3-ac50-8cc4b08c5cd9?signature=AYABeHOj3LAMf6iJoFo%2Fd9f%2F6%2FkAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucB2gMwofTb67fVo5g7evmqPAAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDJvbZnAZEWqvEm8MowIBEIA7%2Fuaf1MYz1Dr%2Fa41JMtHnV9wbeBv9dZPdWpfT0rA3WWIHk1Xq%2FjJiF4vNIUFH3nKGQ8eDm813J5pEdkgAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgFIPrL4pW95uEFODlY5IBNVAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMfLdrXrY562spfk21AgEQgDsnwujulaWqOpFO8fPqep7tQaCpmK16jUxo9GbR9kBoYI8DTIjosBOH5yJB0zeUfftBVus8w3hapQQbaAAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAbv6j8gZF%2F8QVu6K%2BoDRU7MAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAyESHmcjdzXOkd2f4ICARCAOwkPdnBpPdcljUNrmww0FhewzdVnJ8D1e4D6KfQn5frqb3%2B0QESU9L%2BHBBr1uWFi6WwuESvD5IuX80yDAgAAAAAMAAAQAAAAAAAAAAAAAAAAALE39VgBPoy%2BD1HndUKCt9%2F%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJoA0zEV1LeXQM535rpk6s2sHyRfpu3oUSdRXkJbPax0SbY%2B%2FWznMgZVHfKWzQHApNrwNef0Vqo37ZLaNztJOD96CA%3D&product=jira&product=confluence) |
+| **Demo video** | [Watch the demo (3 min)](https://youtu.be/lUVyUNQ7y2M) |
 | **Try it** | [Judge steps, about 5 minutes](#for-judges-try-it-in-about-5-minutes), no CI and no token needed |
 | **App ID** | `e523e228-b4b1-47e3-ac50-8cc4b08c5cd9` |
 
@@ -22,6 +22,10 @@ Codegeist 2026 Â· Apps for Specialized Industries (semiconductor verification) Â
 [AVA](https://github.com/HUNT-001/ai-chip-design-platform) checks a processor's RTL against the Spike reference simulator instruction by instruction, and writes a `bug_report.json` for each test. Someone then has to read those files, decide which bugs are new, file issues and paste register values into each one.
 
 This app does that work. If 400 failing tests hide 12 root causes, you get 12 Jira issues, not 400. Each has the evidence, the build it was found in and the exact command to reproduce it. It also reads [JUnit XML from any CI](#any-ci-not-only-ava).
+
+### How it differs from Jira's own Triage Agent
+
+Jira's Triage Agent reviews new work items and recommends next steps, such as how to categorize and route them. AVA Triage works before and after that point: it turns machine test results into issues, recognises the same bug from run to run, proves when it is fixed or back, and blocks the release. The two can be used side by side.
 
 ## What it looks like
 
