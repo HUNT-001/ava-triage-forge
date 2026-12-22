@@ -82,7 +82,8 @@ export async function handleTest(test, { db, jira } = realDeps, config = {}) {
     // Off unless an admin turned it on. The state is saved first, so a gate on
     // the Done transition sees the bug as fixed. A refusal never fails the run.
     if (config.autoClose) {
-      await jira.resolve(fx.issueKey).catch((e) => console.warn(`could not close ${fx.issueKey}`, e.message));
+      const to = await jira.resolve(fx.issueKey).catch((e) => console.warn(`could not close ${fx.issueKey}`, e.message));
+      if (to) console.info(`${fx.issueKey} moved to ${to}`);
     }
     console.log(`run ${runId} test ${testKey} sig ${fx.sig}: fixed ${fx.issueKey}`);
   }

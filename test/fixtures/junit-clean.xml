@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="regression">
+  <testsuite name="alu_tests" tests="4" failures="0" errors="0" skipped="1">
+    <testcase classname="alu.add" name="test_add_overflow" time="0.02"/>
+    <testcase classname="alu.add" name="test_add_carry" time="0.01"/>
+    <testcase classname="alu.shift" name="test_sra_neg"/>
+    <testcase classname="alu.shift" name="test_sll"><skipped message="not ready"/></testcase>
+  </testsuite>
+</testsuites>

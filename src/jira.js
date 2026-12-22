@@ -99,10 +99,16 @@ export async function reopen(issueKey) {
 // name it moved to, or null (already done, or no way to a done status from here).
 export async function resolve(issueKey) {
   const issue = await call(route`/rest/api/3/issue/${issueKey}?fields=status`);
-  if (issue?.fields?.status?.statusCategory?.key === 'done') return null;
+  if (issue?.fields?.status?.statusCategory?.key === 'done') {
+    console.info(`${issueKey} is already done, left as it is`);
+    return null;
+  }
   const { transitions = [] } = await call(route`/rest/api/3/issue/${issueKey}/transitions`);
   const t = transitions.find((x) => x.to?.statusCategory?.key === 'done');
-  if (!t) return null;
+  if (!t) {
+    console.info(`${issueKey}: no transition to a done status from ${issue?.fields?.status?.name}`);
+    return null;
+  }
   await call(route`/rest/api/3/issue/${issueKey}/transitions`, { method: 'POST', body: JSON.stringify({ transition: { id: t.id } }) });
   return t.to.name;
 }
