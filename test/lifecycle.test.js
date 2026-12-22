@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  MAX_EVIDENCE_PER_EVENT, OUTCOME, batches, nextState, planFinding, planFixes, reportEvents,
+  MAX_EVIDENCE_PER_EVENT, OUTCOME, batches, nextState, pickDone, planFinding, planFixes, reportEvents,
 } from '../src/core/lifecycle.js';
 import { parseReport, testKey } from '../src/core/triage.js';
 
@@ -116,4 +116,12 @@ test('a full lifecycle over four runs', () => {
   assert.deepEqual(apply(passedReg(), 'r3'), ['fixed']);
   assert.deepEqual(apply(fixture('reg'), 'r4'), ['regress']);
   assert.equal(store.get('d31618c58a41').state, 'regressed');
+});
+
+test('closing a fixed bug never picks a release status over Done', () => {
+  const t = (id, name, key = 'done') => ({ id, to: { name, statusCategory: { key } } });
+  assert.equal(pickDone([t('1', 'To Do', 'new'), t('2', 'Released'), t('3', 'Done')]).id, '3');
+  assert.equal(pickDone([t('2', 'Shipped')]).id, '2');
+  assert.equal(pickDone([t('2', 'Released'), t('4', "Won't do")]), null);
+  assert.equal(pickDone([]), null);
 });

@@ -37,6 +37,20 @@ function Diff({ rows }) {
   );
 }
 
+// A failing test from a JUnit or JSON report has no RTL and no ISS side.
+function TestResult({ data, latest }) {
+  return (
+    <DynamicTable
+      {...table(['Test', 'Class or suite', 'Result', 'Expected'], [[
+        <Text><Bold>{data.mnemonic}</Bold></Text>,
+        <Text>{data.field}</Text>,
+        <Lozenge appearance="removed" isBold>{latest.diff[0]?.rtl || 'failed'}</Lozenge>,
+        <Lozenge appearance="success" isBold>passed</Lozenge>,
+      ]])}
+    />
+  );
+}
+
 function Context({ rows }) {
   const cell = (row, v) => <Text>{row.diverges ? <Bold>{v}</Bold> : v}</Text>;
   return (
@@ -80,6 +94,7 @@ function WhereToLook({ d }) {
 function Panel({ data }) {
   const { latest } = data;
   const context = useProductContext();
+  const generic = isGenericType(data.type);
   return (
     <Stack space="space.200">
       <Inline space="space.100" alignBlock="center">
@@ -100,11 +115,11 @@ function Panel({ data }) {
         <Stack space="space.200">
           <Stack space="space.050">
             <Heading as="h4">{latest.disasm || latest.instr || data.mnemonic}</Heading>
-            <Text>PC {latest.pc || '-'} · word {latest.instr || '-'} · step {latest.step ?? '-'} · run {latest.runId}</Text>
+            <Text>{generic ? `Latest failure, run ${latest.runId}` : `PC ${latest.pc || '-'} · word ${latest.instr || '-'} · step ${latest.step ?? '-'} · run ${latest.runId}`}</Text>
             {latest.description ? <Text>{latest.description}</Text> : null}
           </Stack>
-          <Heading as="h4">{isGenericType(data.type) ? 'Result' : 'RTL vs ISS'}</Heading>
-          <Diff rows={latest.diff} />
+          <Heading as="h4">{generic ? 'Result' : 'RTL vs ISS'}</Heading>
+          {generic ? <TestResult data={data} latest={latest} /> : <Diff rows={latest.diff} />}
           {data.diagnosis && <WhereToLook d={data.diagnosis} />}
           {latest.context.length > 0 && (
             <Stack space="space.100">

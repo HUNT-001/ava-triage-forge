@@ -52,6 +52,8 @@ The web trigger also accepts a JUnit XML file (pytest `--junitxml`, Maven, Gradl
 curl -X POST "$AVA_URL?run=build-123" -H "x-ava-token: $AVA_TOKEN" --data-binary @report.xml
 ```
 
+Forge drops the line breaks in a web trigger body. The report is still read correctly, but the lines of a multi-line failure message run together. To keep them apart, send spaces instead: `tr '\n' ' ' < report.xml | curl ... --data-binary @-`.
+
 JSON form: `{ "suite": "smoke", "tests": [ { "name": "uart_echo", "status": "failed", "message": "no echo", "repro": "make uart" } ] }`. Status is `passed`, `failed`, `error` or `skipped`.
 
 - One file is one suite. A later clean run of the same suite marks its bugs fixed; if a failure returns, the bug is regressed.
@@ -59,7 +61,7 @@ JSON form: `{ "suite": "smoke", "tests": [ { "name": "uart_echo", "status": "fai
 - A file where every test was skipped proves nothing, so it never marks a bug fixed.
 - These bugs are not hardware mismatches, so they do not appear on the 3D twin and have no "Where to look" hints. They do appear in the bug list, the issue panel, the gate and the Rovo agent.
 
-- **Close fixed bugs (optional).** On the admin page, under the project, a switch moves a bug to Done when a clean run fixes it. It is off by default. If the workflow has no way to a Done status, or Jira refuses, the bug is still recorded as fixed and the run goes on. A regression reopens it as before.
+- **Close fixed bugs (optional).** On the admin page, under the project, a switch moves a bug to Done when a clean run fixes it. It is off by default. It uses a status named Done, Closed, Resolved or Fixed, or the only status in the done category. If there is none, or Jira refuses, the bug is still recorded as fixed and the run goes on. A regression reopens it as before.
 
 ## Saved filters (optional)
 
@@ -67,12 +69,14 @@ The issue property registers three search fields, `avaSig` (signature), `avaType
 
 ## The release gate
 
-Two workflow validators stop a Jira transition (for example Release or Done) while AVA bugs are still broken. They are `jira:workflowValidator` modules, a Forge Preview feature.
+Two workflow validators stop a Jira transition (for example to Released) while AVA bugs are still broken. They are `jira:workflowValidator` modules, a Forge Preview feature.
 
 | Validator | Blocks while |
 |---|---|
 | **AVA - no regressed bugs** | any AVA bug has regressed (fixed, then came back) |
 | **AVA - sign-off clear** | any AVA bug is open or regressed |
+
+Put the validator on the step that means "we ship this", such as a Released status, not on the everyday Done transition. On Done, one regressed bug stops every other bug from being closed, including by "Close fixed bugs".
 
 To try it, edit a workflow in a company-managed or team-managed project, select a transition, open **Validators**, add one of the two and publish. Move an issue through that transition while the demo story is at step 3 (all four bugs regressed): Jira refuses with a message naming the bugs, for example "Blocked by AVA Triage: 4 bugs are regressed (AVA-8, AVA-9, AVA-10, AVA-11)". After step 2 (all fixed) the same transition goes through. If the app cannot read its data, the validators let the transition through and log the problem, so a fault in the app never locks a team out of its workflow.
 
@@ -97,7 +101,7 @@ It reads the reports with the app's own parsing and signature code and prints th
 The agent is the `rovo:agent` module `ava-triage-agent` in `manifest.yml`, with the `rovo:skill` `ava-triage-skill` ([`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md)) and seven `action` modules.
 
 1. Open one of the AVA issues, click **Ask Rovo**, open the agent picker and search **AVA**, then choose **AVA Triage**.
-2. Ask *"What is wrong in this issue and how do I reproduce it?"*, *"Can we sign off the latest run? If not, what is blocking it?"* or *"What regressed recently?"*. The agent calls an action first and takes register values, program counters and run ids only from stored evidence; it never invents them. The hardware unit it names (multiplier, load-store unit and so on) is its own reading of the mismatch, and it says so when the evidence is thin.
+2. Ask *"What is wrong in this issue and how do I reproduce it?"*, *"Can we sign off the latest run? If not, what is blocking it?"* *"What regressed recently?"* or *"Triage the latest run for me."* The agent calls an action first and takes register values, program counters and run ids only from stored evidence; it never invents them. The hardware unit it names (multiplier, load-store unit and so on) is its own reading of the mismatch, and it says so when the evidence is thin.
 
 The agent needs Rovo on the site. If your site has no **Ask Rovo** button, everything else in this README still works, and the demo video shows the agent running.
 

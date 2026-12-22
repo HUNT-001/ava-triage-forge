@@ -239,6 +239,10 @@ export function evidenceText(rec) {
   ];
   if (rec.state) lines.push(`State: ${rec.state}${rec.fixedRunId ? ` (fixed in run ${rec.fixedRunId})` : ''}${rec.regressedRunId ? ` (regressed in run ${rec.regressedRunId})` : ''}`);
   for (const e of rec.recent || []) {
+    if (isGenericType(rec.type)) {
+      lines.push(`- run ${e.runId}: test ${rec.mnemonic} ${e.rtl}. ${e.description}`);
+      continue;
+    }
     lines.push(`- run ${e.runId} step ${e.step} pc ${e.pc} ${e.disasm || e.instr || ''}: rtl=${e.rtl} iss=${e.iss}. ${e.description}`);
   }
   if (rec.repro) lines.push(`Reproduce: ${rec.repro}`);

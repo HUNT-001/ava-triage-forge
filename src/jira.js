@@ -1,5 +1,6 @@
 // Thin Jira REST v3 client on Forge's app identity, with 429 backoff.
 import api, { route } from '@forge/api';
+import { pickDone } from './core/lifecycle.js';
 import { backoffSeconds } from './core/retry.js';
 import { PROPERTY_KEY, avaProperty } from './core/triage.js';
 
@@ -104,7 +105,7 @@ export async function resolve(issueKey) {
     return null;
   }
   const { transitions = [] } = await call(route`/rest/api/3/issue/${issueKey}/transitions`);
-  const t = transitions.find((x) => x.to?.statusCategory?.key === 'done');
+  const t = pickDone(transitions);
   if (!t) {
     console.info(`${issueKey}: no transition to a done status from ${issue?.fields?.status?.name}`);
     return null;

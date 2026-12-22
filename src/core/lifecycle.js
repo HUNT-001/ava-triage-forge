@@ -128,3 +128,14 @@ export function runStatusBody(run, { pending = 0, issues = [] } = {}) {
     ...(issues.length > MAX_STATUS_ISSUES ? { truncated: true } : {}),
   };
 }
+
+// The transition that closes a fixed bug. A workflow can have several statuses in the
+// done category (Done, Released, Won't do), so the plain closing ones come first.
+export function pickDone(transitions = []) {
+  const done = transitions.filter((t) => t.to?.statusCategory?.key === 'done');
+  for (const name of ['done', 'closed', 'resolved', 'fixed']) {
+    const t = done.find((x) => String(x.to.name).toLowerCase() === name);
+    if (t) return t;
+  }
+  return done.length === 1 ? done[0] : null;
+}

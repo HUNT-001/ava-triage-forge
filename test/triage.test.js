@@ -83,3 +83,12 @@ test('evidence text for the agent names values and runs', () => {
   assert.match(txt, /rtl=0x0 iss=0x2/);
   assert.match(txt, /Reproduce: python compare.py/);
 });
+
+test('agent evidence for a failing test has no RTL or ISS wording', () => {
+  const txt = evidenceText({
+    sig: 'da8b59dcf98e', type: 'TESTFAIL', mnemonic: 'test_add_carry', field: 'alu.add', hits: 1, runs: ['r1'],
+    recent: [{ runId: 'r1', step: null, pc: null, rtl: 'failed', iss: 'passed', description: 'assert 0 == 1' }],
+  });
+  assert.match(txt, /run r1: test test_add_carry failed\. assert 0 == 1/);
+  assert.doesNotMatch(txt, /iss=|pc null/);
+});
