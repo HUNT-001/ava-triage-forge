@@ -61,6 +61,10 @@ JSON form: `{ "suite": "smoke", "tests": [ { "name": "uart_echo", "status": "fai
 
 - **Close fixed bugs (optional).** On the admin page, under the project, a switch moves a bug to Done when a clean run fixes it. It is off by default. If the workflow has no way to a Done status, or Jira refuses, the bug is still recorded as fixed and the run goes on. A regression reopens it as before.
 
+## Saved filters (optional)
+
+The issue property registers three search fields, `avaSig` (signature), `avaType` (mismatch type) and `avaInstr` (instruction). The admin page's "Saved filters" section creates five Jira filters over them, owned by the admin and shared with the project: all bugs, open bugs, multiplier and divider bugs, memory bugs, and test report failures. They also work in plain JQL, for example `project = AVA AND avaType = REGMISMATCH AND avaInstr in (mul, mulh)`.
+
 ## The release gate
 
 Two workflow validators stop a Jira transition (for example Release or Done) while AVA bugs are still broken. They are `jira:workflowValidator` modules, a Forge Preview feature.
@@ -90,7 +94,7 @@ It reads the reports with the app's own parsing and signature code and prints th
 
 ### Best Rovo Agent
 
-The agent is the `rovo:agent` module `ava-triage-agent` in `manifest.yml`, with the `rovo:skill` `ava-triage-skill` ([`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md)) and six `action` modules.
+The agent is the `rovo:agent` module `ava-triage-agent` in `manifest.yml`, with the `rovo:skill` `ava-triage-skill` ([`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md)) and seven `action` modules.
 
 1. Open one of the AVA issues, click **Ask Rovo**, open the agent picker and search **AVA**, then choose **AVA Triage**.
 2. Ask *"What is wrong in this issue and how do I reproduce it?"*, *"Can we sign off the latest run? If not, what is blocking it?"* or *"What regressed recently?"*. The agent calls an action first and takes register values, program counters and run ids only from stored evidence; it never invents them. The hardware unit it names (multiplier, load-store unit and so on) is its own reading of the mismatch, and it says so when the evidence is thin.
@@ -128,7 +132,7 @@ CI job ──POST bug_report.json (+ ci)──▶ webtrigger ava-ingest   token 
 Confluence: one sign-off page per run, written after the last queued event of the run's reports
 Jira admin page: project, Confluence space, token, web trigger URL, "Load sample run", recent runs
 Rovo agent "AVA Triage" + skill "ava-triage-playbook" ──actions──▶ get-ava-bug · find-similar-ava-bugs
-MCP server "AVA Triage" (same actions as tools)                     ava-run-summary · ava-signoff-status · ava-regressions
+MCP server "AVA Triage" (same actions as tools)                     ava-run-summary · ava-triage-run · ava-signoff-status · ava-regressions
 ```
 
 Each report is one *test* (its `reprocmd` plus RTL log name). Each distinct bug is one *finding*, matched by signature: `sha256("type|field|mnemonic")[:12]`, the same formula my ava-relate-graph project uses. The signature is deliberately one bug class (mismatch type, field and instruction), not one program counter: every occurrence of the class lands on the same issue, and each occurrence keeps its own step, PC, operands and RTL/ISS values in the evidence table. That keeps one issue per root-cause suspect instead of one per failing test, and it is the same key AVA itself uses, so the two stay in step. A finding is:
@@ -229,11 +233,12 @@ The web trigger answers `401` without the right `x-ava-token`, `400` for anythin
 | `get-ava-bug` | what is wrong in this issue, RTL vs ISS, how to reproduce it |
 | `find-similar-ava-bugs` | which bugs probably share a root cause |
 | `ava-run-summary` | what a run found |
+| `ava-triage-run` | groups a run's bugs by hardware unit, flags likely shared root causes, and drafts a comment for the user to approve (nothing is posted) |
 | `ava-signoff-status` | whether the latest run can be signed off, and what blocks it |
 | `ava-regressions` | what was fixed and came back |
 | `ava-link-related-bugs` | **writes to Jira:** links two AVA bugs as related and records the reason as a comment |
 
-The first five are read-only and each checks that the person asking can see the issue or the AVA project in Jira. `ava-link-related-bugs` is the only tool that changes anything. It runs as the person asking, not as the app, so Jira's own permission to link issues decides, it works only on issues AVA Triage created, it needs a reason, and it does nothing if the link already exists. The agent is told to call it only after the user asks or agrees. The triage playbook in [`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md) is packaged as a Rovo skill: when to call which tool, how to map a mismatch to a hardware unit, and when a run counts as signed off.
+The first six are read-only and each checks that the person asking can see the issue or the AVA project in Jira. `ava-link-related-bugs` is the only tool that changes anything. It runs as the person asking, not as the app, so Jira's own permission to link issues decides, it works only on issues AVA Triage created, it needs a reason, and it does nothing if the link already exists. The agent is told to call it only after the user asks or agrees. The triage playbook in [`skills/ava-triage-playbook`](skills/ava-triage-playbook/SKILL.md) is packaged as a Rovo skill: when to call which tool, how to map a mismatch to a hardware unit, and when a run counts as signed off.
 
 ## Known limitations
 

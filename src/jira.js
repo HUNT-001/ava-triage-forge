@@ -153,6 +153,34 @@ export async function isJiraAdmin() {
   return out?.permissions?.ADMINISTER?.havePermission === true;
 }
 
+// Saved filters, owned by the person who presses the button. A filter that already
+// exists (same name, same owner) is kept as it is. Shared with the project when we
+// know its id, so the engineers it is for can open them.
+export async function ensureFilters(defs, projectId) {
+  const as = api.asUser();
+  const mine = await call(route`/rest/api/3/filter/my?maxResults=200`, {}, as);
+  const have = new Map((Array.isArray(mine) ? mine : mine?.values || []).map((f) => [f.name, f.id]));
+  const out = [];
+  for (const d of defs) {
+    if (have.has(d.name)) {
+      out.push({ name: d.name, id: have.get(d.name), created: false });
+      continue;
+    }
+    const body = { name: d.name, description: d.description, jql: d.jql };
+    if (projectId) body.sharePermissions = [{ type: 'project', project: { id: String(projectId) } }];
+    let made;
+    try {
+      made = await call(route`/rest/api/3/filter`, { method: 'POST', body: JSON.stringify(body) }, as);
+    } catch (e) {
+      if (!body.sharePermissions) throw e;
+      delete body.sharePermissions;
+      made = await call(route`/rest/api/3/filter`, { method: 'POST', body: JSON.stringify(body) }, as);
+    }
+    out.push({ name: d.name, id: made.id, created: true });
+  }
+  return out;
+}
+
 // Confluence spaces, when the app is also installed on Confluence (M3).
 export async function listSpaces() {
   try {

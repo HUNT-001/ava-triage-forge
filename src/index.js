@@ -4,6 +4,7 @@ import { checkToken, getConfig } from './config.js';
 import { regressionsText, signoffText } from './core/answers.js';
 import { handleIngest } from './core/http.js';
 import { linkBugs } from './core/link.js';
+import { triageRunText } from './core/triage-run.js';
 import { RUN_ID_RE, evidenceText } from './core/triage.js';
 import * as db from './db.js';
 import * as jira from './jira.js';
@@ -98,6 +99,15 @@ export async function avaRunSummary(payload) {
     `Regressed bugs: ${list(f.regressed)}.`,
     `Fixed in this run: ${list(f.fixed)}.`,
   ].join('\n');
+}
+
+export async function avaTriageRun(payload) {
+  const runId = String(payload?.runId || '').trim();
+  if (!runId) return 'Give me a run id, for example run-2026-12-03.';
+  if (!(await canSeeProject())) return NO_ACCESS;
+  await db.ensureSchema();
+  if (!(await db.getRun(runId))) return `No report has been received for run ${runId}.`;
+  return triageRunText(runId, await db.runFindings(runId));
 }
 
 // An optional run id: undefined when not given, null when it is not one.

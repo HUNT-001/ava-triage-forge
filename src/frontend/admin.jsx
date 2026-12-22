@@ -5,6 +5,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { STORY_STEPS, nextStep } from '../core/story.js';
+import { filterPath } from '../core/filters.js';
 import { POLL_MS, checklist, formatTime, issueSearchPath, readiness, sendSnippets, shouldPoll } from '../core/admin.js';
 
 const projectOption = (p) => ({ label: `${p.name} (${p.key})`, value: p.key });
@@ -371,6 +372,7 @@ function App() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [newToken, setNewToken] = useState(null);
+  const [filters, setFilters] = useState(null);
 
   const polls = useRef(0);
   const timer = useRef(null);
@@ -467,6 +469,12 @@ function App() {
     await load();
   });
 
+  const makeFilters = () => run('filters', async () => {
+    const out = await invoke('createFilters');
+    if (!out.ok) return setError(out.error);
+    setFilters(out.filters);
+  });
+
   const story = () => run('story', async () => {
     const out = await invoke('loadStory');
     if (!out.ok) return setError(out.error);
@@ -560,7 +568,22 @@ function App() {
         <Runs runs={state?.runs || []} />
       </Section>
 
-      <Section title="5. Reset demo data">
+      <Section title="5. Saved filters (optional)">
+        <Text>Creates Jira filters for the AVA bugs: all, open, multiplier and divider, memory, and test report failures. They use the search fields AVA registers (avaSig, avaType, avaInstr), are owned by you and are shared with the project. Existing ones are left as they are.</Text>
+        <Button isDisabled={!configured || busy === 'filters'} onClick={makeFilters}>Create saved filters</Button>
+        {filters && (
+          <Stack space="space.050">
+            {filters.map((f) => (
+              <Inline key={f.id} space="space.100" alignBlock="center">
+                <Link href={filterPath(f.id)} openNewTab>{f.name}</Link>
+                <Lozenge appearance={f.created ? 'success' : 'default'}>{f.created ? 'created' : 'already there'}</Lozenge>
+              </Inline>
+            ))}
+          </Stack>
+        )}
+      </Section>
+
+      <Section title="6. Reset demo data">
         <Text>Clears every run and finding this app has stored, so you can start the demo again. Your settings and token stay.</Text>
         {confirmReset ? (
           <SectionMessage appearance="warning" title="This cannot be undone">

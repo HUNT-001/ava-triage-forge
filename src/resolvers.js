@@ -4,6 +4,7 @@
 import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { webTrigger } from '@forge/api';
+import { avaFilters } from './core/filters.js';
 import { getConfig, rotateToken, saveConfig, tokenMeta } from './config.js';
 import { countStates, impact, withProgress } from './core/admin.js';
 import { nextStep, storyReports, storyRunId } from './core/story.js';
@@ -106,6 +107,13 @@ resolver.define('saveSpace', async ({ payload }) => {
 resolver.define('saveAutoClose', async ({ payload }) => {
   await requireAdmin();
   return { ok: true, config: await saveConfig({ autoClose: payload?.on === true }) };
+});
+
+resolver.define('createFilters', async () => {
+  await requireAdmin();
+  const config = await getConfig();
+  if (!config.projectKey) return { ok: false, error: 'Pick a project first.' };
+  return { ok: true, filters: await jira.ensureFilters(avaFilters(config.projectKey), config.projectId) };
 });
 
 resolver.define('rotateToken', async () => {

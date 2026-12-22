@@ -20,6 +20,7 @@ fixed and came back).
 | What is wrong in AVA-12? How do I reproduce it? | `get-ava-bug` | issueKey |
 | Is AVA-12 related to other bugs? | `find-similar-ava-bugs` | issueKey |
 | What did run X find? | `ava-run-summary` | runId |
+| Which unit does run X point at? Draft a comment | `ava-triage-run` | runId (get the latest id from `ava-signoff-status`) |
 | Can we sign off? What is blocking? | `ava-signoff-status` | runId, or nothing for the latest run |
 | What regressed? | `ava-regressions` | runId, or nothing for all recent ones |
 | Link these two bugs (changes Jira) | `ava-link-related-bugs` | issueKey, relatedKey, reason |
