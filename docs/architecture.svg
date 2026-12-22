@@ -20,7 +20,7 @@
   <text x="76" y="238" font-size="16" font-weight="600" fill="#172B4D">AVA run</text>
   <text x="76" y="260" font-size="14" fill="#505F79">RTL compared with Spike, per instruction</text>
   <rect x="60" y="296" width="300" height="72" rx="10" fill="#FFFFFF" stroke="#97A0AF" stroke-width="1.5"/>
-  <text x="76" y="326" font-size="16" font-weight="600" fill="#172B4D">bug_report.json + ci</text>
+  <text x="76" y="326" font-size="16" font-weight="600" fill="#172B4D">bug_report.json or JUnit + ci</text>
   <text x="76" y="348" font-size="14" fill="#505F79">commit · branch · pipeline · build number</text>
   <rect x="60" y="384" width="300" height="64" rx="10" fill="#FFFFFF" stroke="#97A0AF" stroke-width="1.5"/>
   <text x="76" y="412" font-size="16" font-weight="600" fill="#172B4D">Feedback in the pipeline</text>
@@ -61,9 +61,9 @@
   <text x="506" y="602" font-size="14" fill="#505F79">· fixed · issue keys</text>
 
   <rect x="790" y="510" width="250" height="110" rx="10" fill="#FFFFFF" stroke="#2F6FED" stroke-width="1.8"/>
-  <text x="806" y="540" font-size="16" font-weight="700" fill="#172B4D">UI (UI Kit)</text>
-  <text x="806" y="562" font-size="14" fill="#505F79">admin page · token · sample run</text>
-  <text x="806" y="582" font-size="14" fill="#505F79">AVA evidence panel · sidebar</text>
+  <text x="806" y="540" font-size="16" font-weight="700" fill="#172B4D">UI Kit and Custom UI</text>
+  <text x="806" y="562" font-size="14" fill="#505F79">admin page · 3D dashboard</text>
+  <text x="806" y="582" font-size="14" fill="#505F79">evidence panel · project tab</text>
   <text x="806" y="602" font-size="14" fill="#505F79">Confluence sign-off macro</text>
 
   <path d="M750,260 L790,260" stroke="#42526E" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
@@ -79,7 +79,7 @@
   <text x="1150" y="254" font-size="15" fill="#172B4D">• found-in-CI line: commit, branch, build</text>
   <text x="1150" y="282" font-size="15" fill="#172B4D">• comment on recurrence, fixed, regressed</text>
   <text x="1150" y="310" font-size="15" fill="#172B4D">• reopen on regression (if workflow allows)</text>
-  <text x="1150" y="338" font-size="15" fill="#172B4D">• issue property "ava", labels ava-sig-…</text>
+  <text x="1150" y="338" font-size="15" fill="#172B4D">• release gate: blocks a transition</text>
   <text x="1150" y="366" font-size="15" fill="#172B4D">• permission-checked reads for agents</text>
 
   <rect x="1130" y="430" width="430" height="190" rx="14" fill="#E9F7EF" stroke="#1F8A4C" stroke-width="2.5"/>
@@ -117,14 +117,14 @@
   <text x="506" y="822" font-size="14" fill="#505F79">in Jira: Ask Rovo, pick the agent</text>
 
   <rect x="850" y="750" width="330" height="104" rx="10" fill="#FFFFFF" stroke="#6E44D9" stroke-width="1.8"/>
-  <text x="866" y="780" font-size="16" font-weight="700" fill="#172B4D">6 actions (1 write)</text>
+  <text x="866" y="780" font-size="16" font-weight="700" fill="#172B4D">7 actions (1 write)</text>
   <text x="866" y="802" font-size="14" fill="#505F79">get-ava-bug · find-similar-ava-bugs</text>
   <text x="866" y="822" font-size="14" fill="#505F79">ava-run-summary · ava-signoff-status</text>
-  <text x="866" y="842" font-size="14" fill="#505F79">ava-regressions</text>
+  <text x="866" y="842" font-size="14" fill="#505F79">ava-regressions · ava-triage-run</text>
 
   <rect x="1230" y="750" width="310" height="104" rx="10" fill="#FFFFFF" stroke="#6E44D9" stroke-width="1.8"/>
   <text x="1246" y="780" font-size="16" font-weight="700" fill="#172B4D">MCP server (rovo:mcp)</text>
-  <text x="1246" y="802" font-size="14" fill="#505F79">the same 6 tools for</text>
+  <text x="1246" y="802" font-size="14" fill="#505F79">the same 7 tools for</text>
   <text x="1246" y="822" font-size="14" fill="#505F79">Claude Code and other MCP clients</text>
 
   <path d="M800,802 L850,802" stroke="#42526E" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
