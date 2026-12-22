@@ -1,19 +1,52 @@
 # AVA Triage for Jira
 
-**RISC-V verification bugs go straight into Jira, deduplicated, with an agent that explains them.**
+**Chip verification bugs go straight into Jira: deduplicated, tracked until they stay fixed, and able to block the release.**
 
-[AVA](https://github.com/HUNT-001/ai-chip-design-platform) checks a processor's RTL against the Spike reference simulator instruction by instruction. Every nightly run produces `bug_report.json` files. Without this app, someone reads them by hand, decides which are new, files issues and pastes register values into each one. With it, a run of 400 failing tests that really hide 12 root causes gives you 12 Jira issues, not 400, each with the evidence, the build it was found in and the exact command to reproduce it.
+![Built on Forge](https://img.shields.io/badge/built%20on-Atlassian%20Forge-0052CC) ![Tests](https://img.shields.io/badge/tests-144%20passing-22A06B) ![External network access](https://img.shields.io/badge/external%20network%20access-none-22A06B) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-![Architecture](docs/architecture.svg)
+![The digital twin: each red cube is a regressed bug, on the hardware unit that runs its instruction](docs/images/digital-twin.gif)
 
-Codegeist 2026 · Apps for Specialized Industries (semiconductor verification) · Bonus tracks: **Best Rovo Agent** and **Best MCP App**
+*Each cube is a bug, placed on the hardware unit that runs its instruction. Red means it was fixed and came back.*
 
 | | |
 |---|---|
-| Install link | `<install link>` |
-| Demo video | `<YouTube link>` |
-| App ID | `e523e228-b4b1-47e3-ac50-8cc4b08c5cd9` |
-| Source | https://github.com/HUNT-001/ava-triage-forge |
+| **Install** | `<install link>` |
+| **Demo video** | `<YouTube link>` |
+| **Try it** | [Judge steps, about 5 minutes](#for-judges-try-it-in-about-5-minutes), no CI and no token needed |
+| **App ID** | `e523e228-b4b1-47e3-ac50-8cc4b08c5cd9` |
+
+Codegeist 2026 · Apps for Specialized Industries (semiconductor verification) · Bonus tracks: **Best Rovo Agent** and **Best MCP App**
+
+## The problem
+
+[AVA](https://github.com/HUNT-001/ai-chip-design-platform) checks a processor's RTL against the Spike reference simulator instruction by instruction, and writes a `bug_report.json` for each test. Someone then has to read those files, decide which bugs are new, file issues and paste register values into each one.
+
+This app does that work. If 400 failing tests hide 12 root causes, you get 12 Jira issues, not 400. Each has the evidence, the build it was found in and the exact command to reproduce it. It also reads [JUnit XML from any CI](#any-ci-not-only-ava).
+
+## What it looks like
+
+**Jira refuses the release while a fixed bug is back.** A workflow validator names the bugs.
+
+<img src="docs/images/release-gate.png" alt="Jira message: Blocked by AVA Triage, 4 bugs are regressed: AVA-8, AVA-9, AVA-10, AVA-11" width="560">
+
+**Click a bug to see what went wrong.** Expected against actual value, the bit that differs, the decoded instruction and where to start looking.
+
+![Bug inspector open on a mulh bug, showing expected and actual values, the differing bit and the instruction fields](docs/images/inspector.png)
+
+**One view of release readiness**, for engineers as well as admins.
+
+![AVA Dashboard with the sign-off gate blocked and the release pipeline](docs/images/dashboard.png)
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>Every issue carries its evidence</b>, with links to the commit, pull request and pipeline.<br><br><img src="docs/images/evidence.png" alt="AVA evidence panel on a Jira issue"></td>
+<td width="50%" valign="top"><b>The Rovo agent triages a run</b>: it groups bugs by hardware unit and drafts a comment for you to approve.<br><br><img src="docs/images/rovo.png" alt="Rovo agent grouping four regressed bugs by hardware unit"></td>
+</tr>
+</table>
+
+*These are screenshots of the live app with its built-in sample data.*
+
+**Contents:** [For judges](#for-judges-try-it-in-about-5-minutes) · [Any CI](#any-ci-not-only-ava) · [Release gate](#the-release-gate) · [Rovo agent](#best-rovo-agent) · [MCP](#best-mcp-app) · [How it works](#how-it-works) · [Setup](#setup) · [Send reports from CI](#send-reports-from-ci) · [Limitations](#known-limitations) · [Tests](#tests)
 
 ## For judges: try it in about 5 minutes
 
@@ -107,7 +140,7 @@ The agent needs Rovo on the site. If your site has no **Ask Rovo** button, every
 
 ### Best MCP App
 
-The tools are the `rovo:mcp` module `ava-mcp`: the same tools the agent uses: five read-only ones and one write tool (`ava-link-related-bugs`). `rovo:mcp` is a Forge Preview feature, and external access is off until a site admin turns it on:
+The tools are the `rovo:mcp` module `ava-mcp`: the same tools the agent uses: six read-only ones and one write tool (`ava-link-related-bugs`). `rovo:mcp` is a Forge Preview feature, and external access is off until a site admin turns it on:
 
 1. In [Atlassian Administration](https://admin.atlassian.com): **Apps → Sites → your site → Connected apps → AVA Triage**, open the app details, and under Tools turn on **Expose tools to MCP-compatible apps**. It is one switch for all of the app's tools.
 2. Add the server to an MCP client. With Claude Code:
@@ -121,12 +154,15 @@ The tools are the `rovo:mcp` module `ava-mcp`: the same tools the agent uses: fi
 | You see | Why | What to do |
 |---|---|---|
 | Jira shows "Installation failed" right after the site was created | Jira was still being set up | Wait a minute, open the install link again |
+| Jira says "Installation successful" but Confluence says "Installation failed" | The site has no Confluence, or it is still being set up | Carry on: only the sign-off pages need Confluence. To add them later, open the install link again once `/wiki` opens on your site |
 | No **AVA Triage** under Apps | The Jira install did not finish, or the page is cached | Refresh; if it is still missing, open the install link again |
 | Run rows show `0` and `-` | The run is queued and still being processed | Press **Refresh** after a short wait; under a burst of runs it can take a couple of minutes |
 | No **Ask Rovo** button | Rovo is not enabled on this site | Skip the agent, use the MCP route, or watch the video |
 | No **AVA evidence** panel on an issue | Jira does not add an app's panel by itself | See "Show the evidence panel" below. The same evidence is already in the issue description. |
 
 ## How it works
+
+![Architecture](docs/architecture.svg)
 
 ```
 CI job ──POST bug_report.json (+ ci)──▶ webtrigger ava-ingest   token check, parse, record run, 202
@@ -267,7 +303,7 @@ They cover the dashboard numbers, the instruction decoder and bit diff, the deco
 ```
 manifest.yml           web trigger, queue consumer, SQL, UI modules, macro, Rovo agent, skill and MCP server
 skills/                the triage playbook (Rovo skill)
-docs/                  architecture diagram and the build plan
+docs/                  architecture diagram and screenshots
 src/index.js           web trigger, migrations trigger, Rovo action handlers
 src/pipeline.js        validate, parse and enqueue (web trigger and "Load sample run")
 src/consumer.js        queue consumer: Jira create / comment / reopen, fixes

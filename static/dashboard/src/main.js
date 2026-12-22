@@ -282,7 +282,9 @@ function paintDynamic() {
 
 function countUp() {
   document.querySelectorAll('[data-count]').forEach((el) => {
-    const end = Number(el.dataset.count) || 0;
+    // "10+" is shown as it is; only plain numbers count up.
+    const end = Number(el.dataset.count);
+    if (!Number.isFinite(end)) { el.textContent = el.dataset.count; return; }
     const t0 = performance.now();
     const tick = (t) => {
       const k = Math.min(1, (t - t0) / 700);
